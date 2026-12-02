@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import threading
@@ -30,6 +31,19 @@ class FfmpegError(RuntimeError):
     def __init__(self, message: str, stderr: str = ""):
         super().__init__(message)
         self.stderr = stderr
+
+
+def filter_path(path: str) -> str:
+    """Escape a file path for an option value inside a filtergraph, unquoted.
+
+    ffmpeg unescapes twice: the graph parser first, then the filter's option
+    parser. Quoting with ``'`` cannot hold an apostrophe (a backslash is
+    literal inside quotes), so each level is backslash-escaped instead.
+    """
+    if os.name == "nt":
+        path = path.replace("\\", "/")
+    option = re.sub(r"([\\':])", r"\\\1", path)
+    return re.sub(r"([\\'\[\],;])", r"\\\1", option)
 
 
 def which_ffmpeg(name: str = "ffmpeg") -> str:

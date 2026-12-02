@@ -122,9 +122,21 @@ def file_fingerprint(path: str) -> str:
 
 
 def cache_dir() -> Path:
+    return _cache_base() / "screen"
+
+
+def _cache_base() -> Path:
+    """``RUSHCUT_CACHE_DIR``, else a per-user cache.
+
+    Never the shared temp folder: cached JSON is returned as a result, so
+    another local user must not be able to plant it.
+    """
     root = os.environ.get("RUSHCUT_CACHE_DIR")
-    base = Path(root) if root else Path(tempfile.gettempdir()) / "rushcut-cache"
-    return base / "screen"
+    if root:
+        return Path(root)
+    xdg = os.environ.get("XDG_CACHE_HOME", "")
+    parent = Path(xdg) if os.path.isabs(xdg) else Path.home() / ".cache"
+    return parent / "rushcut"
 
 
 def _cache_key(path: str, kind: str, params: dict[str, Any]) -> str:
@@ -148,7 +160,11 @@ def _cache_get(key: str) -> dict[str, Any] | None:
 def _cache_put(key: str, result: dict[str, Any]) -> str | None:
     folder = cache_dir()
     try:
-        folder.mkdir(parents=True, exist_ok=True)
+        folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+        if not os.environ.get("RUSHCUT_CACHE_DIR"):
+            # mkdir's mode skips existing folders and intermediate parents.
+            os.chmod(folder.parent, 0o700)
+            os.chmod(folder, 0o700)
         fd, tmp = tempfile.mkstemp(dir=str(folder), suffix=".tmp")
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             json.dump(result, fh)
@@ -397,6 +413,15 @@ def _region_specs(regions: Any, width: int, height: int) -> list[dict[str, Any]]
             psm = int(psm)
         except (TypeError, ValueError):
             return {"ok": False, "error": f"regions[{i}].psm must be an integer"}
+        # pytesseract shlex-splits its config string: whitespace, quotes or
+        # backslashes here would become extra tesseract arguments.
+        if whitelist and re.search(r"""[\s"'\\]""", str(whitelist)):
+            return {
+                "ok": False,
+                "error": f"regions[{i}].whitelist must not contain whitespace, quotes or backslashes",
+            }
+        if not 0 <= psm <= 13:
+            return {"ok": False, "error": f"regions[{i}].psm must be 0-13"}
         specs.append(
             {
                 "name": name,

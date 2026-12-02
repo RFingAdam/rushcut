@@ -17,6 +17,7 @@ from ..analysis.ffmpeg_util import (
     FfmpegError,
     bind_job_process,
     encode_timeout_seconds,
+    filter_path,
     run,
     which_ffmpeg,
 )
@@ -395,8 +396,7 @@ class FfmpegBackend:
         name = delivery["name"]
         cmd = [which_ffmpeg("ffmpeg"), "-hide_banner", "-y", "-i", program]
         if ass_path:
-            ass_esc = ass_path.replace("\\", "/").replace(":", "\\:").replace("'", r"\'")
-            cmd.extend(["-vf", f"{delivery_video_filter(name, source_fps)},ass='{ass_esc}'"])
+            cmd.extend(["-vf", f"{delivery_video_filter(name, source_fps)},ass={filter_path(ass_path)}"])
             cmd.extend(delivery_ffmpeg_args(name, video_filter=False))
         else:
             cmd.extend(delivery_ffmpeg_args(name, source_fps=source_fps))
