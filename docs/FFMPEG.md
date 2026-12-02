@@ -20,8 +20,8 @@ Same timeline tools as VEGAS and Resolve: `new_project`, `add_track`,
 
 `length_seconds=-1` probes the file and uses the remaining duration.
 
-`project.save` still writes `.otio` / `.fcpxml` / `.mlt` (plain timeline
-I/O). Rendering is a separate step.
+`project.save` still writes `.otio` / `.fcpxml` / `.mlt` / `.xmeml` and
+`.chapters.txt` / `.chapters.srt` (plain timeline I/O, markers included). Rendering is a separate step.
 
 File-level tools (no timeline required):
 
@@ -32,6 +32,8 @@ File-level tools (no timeline required):
 | `stitch_session` | group recordings by gap, remux unfinalized MKVs, concat, offset map |
 | `session_lookup` | map session time onto a source file |
 | `detect_region_presence` | per-second overlay/face presence in a box |
+| `read_screen_regions` | OCR named regions over time, emit only text changes (tesseract, `[ocr]` extra) |
+| `match_template` | spans where a fixed graphic (PNG template) is on screen |
 | `cut_media` | trim to a time range (also accepts session time) |
 | `concat_media` | join files in order (stream-copy when codecs match; else quality preset) |
 | `reframe_media` | cover-crop to width × height (optional pan/zoom) |
@@ -45,9 +47,10 @@ File-level tools (no timeline required):
 | `track_circle` / `lens_zoom` | dark-ring tracker + circular magnify |
 | `make_text_card` / overlay | title-card PNG + image/alpha overlay |
 | `pick_frame` / `compose_thumbnail` / `frame_check` | sharpest frame, split thumbs, labelled contact sheet |
+| `pick_thumbnail_frames` | top-n ranked thumbnail candidates (timestamps + PNGs), skips blurred/smeared/overlay frames |
 | `analyze_noise_floor` / `audio_cleanup` | band floors, notches, high-pass, optional adaptive tonal / mid-side |
 | `generate_captions` / `burn_captions` | SRT + ASS (chunking, mask, karaoke); burn-in timeout/preset/CRF scale with program length |
-| `detect_scenes` / `analyze_audio` / `transcribe_media` | grounding (chunked/cached word timestamps; optional diarize / mic-mix attribution; `initial_prompt`) |
+| `detect_scenes` / `analyze_audio` / `transcribe_media` / `score_hook` | grounding (chunked/cached word timestamps; optional diarize / mic-mix attribution; `initial_prompt`; opening-window hook score) |
 | `check_output` / `rushcut check` | speech-boundary, seams, speed ramps, must_include, required features, source preference, Shorts duration/loop |
 | `check_parity` / `rushcut check --parity` | layout SSIM/MAD vs an approved cut; `--json PATH` writes the report |
 | `check_seams` / `snap_cuts` | envelope dBFS at each cut, snap to nearest dip |
@@ -56,6 +59,8 @@ File-level tools (no timeline required):
 | `check_media` / `rushcut check-media` | LUFS, true peak, duration, fps, chopped words on the render |
 | `export_review_pack` / `rushcut export-review-pack` | 720p proxies, contact sheets, QA.md, optional chunks |
 | `fits_cap` / `rushcut fits-cap` | predict output duration from a segment spec |
+| `verify_sync` / `rushcut verify-sync` | A/V offset of a file vs a source (sample-accurate audio, decoded-frame picture) |
+| `tape_audit` / `rushcut tape-audit` | recording-folder scan: end mismatch, start skew, unfinalized files, timestamp gaps |
 
 ## Example (headless cut)
 
@@ -80,6 +85,22 @@ Transport (`play` / `stop` / `seek`) is unsupported — there is no GUI.
 Render templates advertised by this backend are ffmpeg size presets
 (`Vertical 1080x1920`, `Internet HD 1080p`, `4K UHD`) so
 `render_with_preset` works the same way as on VEGAS and Resolve.
+
+Delivery presets (`vertical_30`, `hd_30`, `hd_60`, `uhd`) compose the
+timeline at the preset size and frame rate, then encode the final file
+with the preset's exact args (`render/presets.py`):
+
+```
+-vf scale=W:H:force_original_aspect_ratio=decrease,pad=W:H:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,fps=F
+-c:v libx264 -preset medium -crf 19 -pix_fmt yuv420p
+-c:a aac -b:a 192k -ar 48000 -ac 2 -movflags +faststart
+```
+
+`render_with_preset` then runs `verify_output(preset=...)`, which checks
+width, height, fps, h264, yuv420p, AAC, 48 kHz and faststart, and fails
+the call if any field is off. With `master=true` the file is mastered
+(AAC 192k at the source's 48 kHz, video stream-copied) and then remuxed
+with `+faststart`.
 
 Pass `master=true` (or set `master: true` on a preset) to run
 `master_audio` on the rendered file. Defaults are -14 LUFS integrated,
