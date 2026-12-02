@@ -51,3 +51,21 @@ This is not a MAGIX or Blackmagic product. Keep the disclaimer in
 ## License
 
 AGPL-3.0-or-later. See [LICENSE](LICENSE). By contributing you agree your changes are licensed the same way. Do not change the license terms in drive-by PRs.
+
+## Releasing
+
+`rushcut-mcp` is not on PyPI yet. Leave the clone-based install docs as they
+are until the first upload lands.
+
+`.github/workflows/release.yml` publishes from a `v*` tag on `main` through
+trusted publishing. It does not use a PyPI token, and `publish` is skipped on
+pull requests.
+
+Before tagging `v0.4.0`:
+
+1. Merge the packaging PR once its checks (test, build, verify) are green.
+2. Add a pending publisher at https://pypi.org/manage/account/publishing/:
+   project `rushcut-mcp`, owner `RFingAdam`, repository `rushcut`,
+   workflow `release.yml`, environment `pypi`.
+3. Push the `v0.4.0` tag from `main`. The tag must match
+   `version` in `server/pyproject.toml`.
