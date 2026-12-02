@@ -342,8 +342,8 @@ and mix tracks can label words `host` / `other` / `overlap` via
 Two file-level tools read what is drawn on screen. Both are local and
 CPU-only, sample frames at `fps` (default 2, so times are within one
 sampling step), skip regions whose pixels did not change, and cache results
-by file fingerprint plus parameters (`RUSHCUT_CACHE_DIR`, default the system
-temp folder). Each result carries `frames_read` and `runtime_seconds`.
+by file fingerprint plus parameters (`RUSHCUT_CACHE_DIR`, default the per-user
+`~/.cache/rushcut`, mode 0700). Each result carries `frames_read` and `runtime_seconds`.
 
 - `read_screen_regions(path, regions, fps=2, start_seconds=None,
   end_seconds=None, min_confidence=0.95)` OCRs each named region

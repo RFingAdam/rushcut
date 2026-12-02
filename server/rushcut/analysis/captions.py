@@ -11,7 +11,7 @@ import os
 import re
 from typing import Any
 
-from .ffmpeg_util import encode_timeout_seconds, which_ffmpeg
+from .ffmpeg_util import encode_timeout_seconds, filter_path, which_ffmpeg
 from .probe import probe_media
 
 # Vertical shorts: short uppercase groups. Landscape allows a longer line.
@@ -713,11 +713,9 @@ def burn_captions(
         root, ext = os.path.splitext(media_path)
         output_path = root + ".captioned" + (ext or ".mp4")
     # Escape the ASS path for the subtitles filter (Windows + Linux).
-    ass_esc = ass_path.replace("\\", "/").replace(":", "\\:").replace("'", r"\'")
-    filt = f"ass='{ass_esc}'"
+    filt = f"ass={filter_path(ass_path)}"
     if fontsdir:
-        fonts_esc = fontsdir.replace("\\", "/").replace(":", "\\:").replace("'", r"\'")
-        filt += f":fontsdir='{fonts_esc}'"
+        filt += f":fontsdir={filter_path(fontsdir)}"
     probe = probe_media(media_path)
     duration = float(probe.get("video_duration_seconds") or probe.get("duration_seconds") or 0)
     fps = float(probe.get("fps") or 0) or None
