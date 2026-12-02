@@ -59,6 +59,8 @@ File-level tools (no timeline required):
 | `check_media` / `rushcut check-media` | LUFS, true peak, duration, fps, chopped words on the render |
 | `export_review_pack` / `rushcut export-review-pack` | 720p proxies, contact sheets, QA.md, optional chunks |
 | `fits_cap` / `rushcut fits-cap` | predict output duration from a segment spec |
+| `verify_sync` / `rushcut verify-sync` | A/V offset of a file vs a source (sample-accurate audio, decoded-frame picture) |
+| `tape_audit` / `rushcut tape-audit` | recording-folder scan: end mismatch, start skew, unfinalized files, timestamp gaps |
 
 ## Example (headless cut)
 
