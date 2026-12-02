@@ -91,7 +91,7 @@ Almost every VEGAS-side failure is a JSON-RPC **result** with
 | `transport.stop` | — | |
 | `transport.seek` | `seconds` | cursor position |
 | `render.list_templates` | `renderer_contains?`, `template_contains?`, `limit?`, `offset?` | `limit=0` (host default) = unlimited; `truncated` when a positive limit was hit |
-| `render.start` | `output_path`, `template_name?`, `renderer_name?`, `start_seconds?`, `length_seconds?`, `async?` | Python rewrites `output_path` to `<name>.partial.mp4`; default `async=true` → `BeginRender` + `job_id`. Refuses paths outside `RUSHCUT_OUTPUT_ROOTS`. |
+| `render.start` | `output_path`, `template_name?`, `renderer_name?`, `start_seconds?`, `length_seconds?`, `async?`, `delivery_preset?` (FFmpeg backend only) | Python rewrites `output_path` to `<name>.partial.mp4`; default `async=true` → `BeginRender` + `job_id`. Refuses paths outside `RUSHCUT_OUTPUT_ROOTS`. |
 | `render.status` | `job_id?` | `{state, percent, output_path, partial_path?}` — `interrupted` if ffmpeg was killed |
 | `project.set_video` | `width?`, `height?`, `frame_rate?` | |
 
@@ -101,16 +101,21 @@ MCP tool names are the Python functions in
 over the RPC names above. See [API_COVERAGE.md](API_COVERAGE.md).
 
 Python-only (not host RPC): `probe_media`, `detect_scenes`, `analyze_audio`,
-`score_hook`, `analyze_noise_floor`, `transcribe_media`, `check_output`, `check_parity`, `validate_profile`,
+`score_hook`, `analyze_noise_floor`, `transcribe_media`, `read_screen_regions`, `match_template`, `check_output`, `check_parity`, `validate_profile`,
 `check_seams`, `snap_cuts`, `check_speed_ramps`, `generate_captions`, `burn_captions` (timeout/preset/CRF), `cut_media`,
 `concat_media` (stream-copy when codecs match), `reframe_media`, `mix_audio`, `normalize_audio`,
 `add_music_bed`, `bleep_spans`, `insert_audio`, `replace_audio_span`,
 `loop_fades`, `master_audio`, `audio_cleanup`, `blur_media`, `compose_layout`,
-`track_circle`, `make_text_card`, `pick_frame`, `compose_thumbnail`, `frame_check`,
-`verify_output`, `export_review_pack`, `fits_cap`. Helpers `apply_crossfade` / `apply_ducking` /
+`track_circle`, `make_text_card`, `pick_frame`, `pick_thumbnail_frames`, `compose_thumbnail`, `frame_check`,
+`verify_output`, `export_review_pack`, `fits_cap`, `verify_sync`, `tape_audit`. Helpers `apply_crossfade` / `apply_ducking` /
 `apply_timeline` / `render_with_preset` compose the RPCs above. `apply_timeline`
 also renders an `edit.json` timeline (schema in [EDIT_JSON.md](EDIT_JSON.md)).
 The FFmpeg backend implements the same RPC names and encodes on `render.start`.
+Its `render.start` also takes `delivery_preset` (`vertical_30` / `hd_30` / `hd_60` / `uhd`):
+the final file is encoded with that preset's exact ffmpeg args from
+`server/rushcut/render/presets.py`. Other hosts ignore it and render from the matched template.
+`render_with_preset` takes `timeline` (an edit.json document) and stores it in the sidecar;
+`verify_output` takes `preset` and returns per-field `preset_checks`.
 
 ## Threading
 

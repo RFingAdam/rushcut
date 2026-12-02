@@ -929,6 +929,68 @@ def detect_region_presence(
 
 
 @mcp.tool()
+def read_screen_regions(
+    path: str,
+    regions: list[dict[str, Any]] | None = None,
+    fps: float = 2.0,
+    start_seconds: float | None = None,
+    end_seconds: float | None = None,
+    min_confidence: float = 0.95,
+    change_threshold: float = 0.002,
+    profile: dict[str, Any] | str | None = None,
+    use_cache: bool = True,
+) -> dict:
+    """OCR named regions ({name, rect, whitelist?, numeric?}) over time; emit only changes [{t, region, text, confidence}]. Local tesseract (rushcut-mcp[ocr]). No NLE."""
+    from .analysis.screen import read_screen_regions as _read
+
+    return _read(
+        path,
+        regions,
+        fps=fps,
+        start_seconds=start_seconds,
+        end_seconds=end_seconds,
+        min_confidence=min_confidence,
+        change_threshold=change_threshold,
+        profile=profile,
+        use_cache=use_cache,
+    )
+
+
+@mcp.tool()
+def match_template(
+    path: str,
+    templates: list[Any] | None = None,
+    regions: list[Any] | None = None,
+    fps: float = 2.0,
+    threshold: float = 0.8,
+    min_duration: float = 0.5,
+    merge_gap: float = 0.5,
+    start_seconds: float | None = None,
+    end_seconds: float | None = None,
+    scale: float | None = None,
+    profile: dict[str, Any] | str | None = None,
+    use_cache: bool = True,
+) -> dict:
+    """Find fixed graphics (banner/icon PNGs) over time; return [{start, end, template, score, rect}] spans. Normalized cross-correlation, CPU. No NLE."""
+    from .analysis.screen import match_template as _match
+
+    return _match(
+        path,
+        templates,
+        regions,
+        fps=fps,
+        threshold=threshold,
+        min_duration=min_duration,
+        merge_gap=merge_gap,
+        start_seconds=start_seconds,
+        end_seconds=end_seconds,
+        scale=scale,
+        profile=profile,
+        use_cache=use_cache,
+    )
+
+
+@mcp.tool()
 def check_loop(
     path: str,
     ssim_min: float = 0.85,
@@ -943,6 +1005,58 @@ def check_loop(
         ssim_min=ssim_min,
         audio_jump_db=audio_jump_db,
         max_edge_fade_seconds=max_edge_fade_seconds,
+    )
+
+
+@mcp.tool()
+def verify_sync(
+    video: str,
+    source: str | None = None,
+    source_start: float = 0.0,
+    points: list[float] | None = None,
+    window_seconds: float = 5.0,
+    max_lag_ms: float = 250.0,
+    audio_stream: int = 0,
+    audio_tolerance_ms: float = 5.0,
+    av_tolerance_ms: float = 20.0,
+    check_video: bool = True,
+) -> dict:
+    """Audio/video offset of a file against a reference: sample-accurate audio cross-correlation plus exact-frame picture matching for stream-copied video (motion correlation otherwise). source_start is where the video begins on the source timeline. Positive = later than the source."""
+    from .quality.sync import verify_sync as _verify
+
+    return _verify(
+        video,
+        source=source,
+        source_start=source_start,
+        points=points,
+        window_seconds=window_seconds,
+        max_lag_ms=max_lag_ms,
+        audio_stream=audio_stream,
+        audio_tolerance_ms=audio_tolerance_ms,
+        av_tolerance_ms=av_tolerance_ms,
+        check_video=check_video,
+    )
+
+
+@mcp.tool()
+def tape_audit(
+    folder: str,
+    tail_seconds: float = 20.0,
+    end_mismatch_ms: float = 100.0,
+    start_skew_ms: float = 100.0,
+    workers: int = 2,
+    extensions: list[str] | None = None,
+) -> dict:
+    """Cheap scan of a recording folder (packet timestamps only, no decode): audio ending away from video, start skew, unfinalized files and video timestamp gaps (dropped frames)."""
+    from .quality.sync import tape_audit as _audit
+
+    return _audit(
+        folder,
+        tail_seconds=tail_seconds,
+        end_mismatch_ms=end_mismatch_ms,
+        start_skew_ms=start_skew_ms,
+        workers=workers,
+        extensions=extensions,
     )
 
 
@@ -1060,11 +1174,16 @@ def render_with_preset(
     edit_meta: dict[str, Any] | None = None,
     wait: bool = True,
     master: bool | None = None,
+    timeline: dict[str, Any] | None = None,
 ) -> dict:
-    """Named preset (vertical / 1080p / 4k): async render, ffprobe verify, sidecar JSON.
+    """Named preset: async render, ffprobe verify, sidecar JSON.
 
+    Size presets: vertical / 1080p / 4k. MP4 delivery presets with fixed
+    x264 CRF 19 / AAC 192k 48 kHz / faststart args: vertical_30, hd_30,
+    hd_60, uhd (checked field by field in verify.preset_checks).
     Pass master=true (or set master: true on the preset) to run two-pass
-    master_audio on the rendered file.
+    master_audio on the rendered file. Pass timeline (edit.json) to store
+    it in the sidecar for apply_timeline re-renders.
     """
     return tools.render_with_preset(
         output_path,
@@ -1074,6 +1193,7 @@ def render_with_preset(
         edit_meta=edit_meta,
         wait=wait,
         master=master,
+        timeline=timeline,
     )
 
 
@@ -1085,8 +1205,13 @@ def verify_output(
     expect_audio: bool = True,
     expect_duration: float | None = None,
     duration_tolerance: float = 0.6,
+    preset: str | None = None,
 ) -> dict:
-    """ffprobe + full-decode check (moov_ok, decode_errors, md5, fps_exact, LUFS)."""
+    """ffprobe + full-decode check (moov_ok, decode_errors, md5, fps_exact, LUFS).
+
+    preset (e.g. vertical_30 / hd_60) checks size, fps, codecs, pix_fmt,
+    sample rate and faststart; per-field results in preset_checks.
+    """
     from .render.sidecar import verify_output as _verify
 
     return _verify(
@@ -1098,6 +1223,7 @@ def verify_output(
         duration_tolerance=duration_tolerance,
         measure_loudness=True,
         measure_head_black=True,
+        preset=preset,
     )
 
 
@@ -1319,7 +1445,11 @@ def write_edit_sidecar(
     edit_meta: dict[str, Any] | None = None,
     timeline: dict[str, Any] | None = None,
 ) -> dict:
-    """Write <output>.edit.json (metadata + optional full timeline for apply_timeline)."""
+    """Write <output>.edit.json (metadata + optional full timeline for apply_timeline).
+
+    The whole timeline document is stored under "timeline"; pass the
+    sidecar path back to apply_timeline to re-render it.
+    """
     from .render.sidecar import write_sidecar
 
     return write_sidecar(output_path, edit_meta, timeline=timeline)
@@ -1420,6 +1550,36 @@ def pick_frame(
     from .edit.frames import pick_frame as _pick
 
     return _pick(path, start, end, avoid_blink=avoid_blink, avoid_motion=avoid_motion)
+
+
+@mcp.tool()
+def pick_thumbnail_frames(
+    path: str,
+    n: int = 6,
+    sample_fps: float = 2.0,
+    start_seconds: float | None = None,
+    end_seconds: float | None = None,
+    min_gap_seconds: float = 2.0,
+    skip_regions: list[Any] | None = None,
+    output_dir: str | None = None,
+    write_png: bool = True,
+    overlay_threshold: float = 20.0,
+) -> dict:
+    """Top-n thumbnail candidates as timestamps + PNGs, ranked by sharpness, contrast, subject size, clear text area and face (when OpenCV is installed). Rejects blurred, motion-smeared and overlay frames (skip_regions boxes). No NLE."""
+    from .analysis.thumbnails import pick_thumbnail_frames as _pick
+
+    return _pick(
+        path,
+        n,
+        sample_fps=sample_fps,
+        start_seconds=start_seconds,
+        end_seconds=end_seconds,
+        min_gap_seconds=min_gap_seconds,
+        skip_regions=skip_regions,
+        output_dir=output_dir,
+        write_png=write_png,
+        overlay_threshold=overlay_threshold,
+    )
 
 
 @mcp.tool()

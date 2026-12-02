@@ -64,7 +64,7 @@ Blackmagic Design. See [NOTICE](NOTICE).
 | `ffmpeg` (aliases `ff`, `headless`) | Headless FFmpeg | No | `ffmpeg` + `ffprobe` on PATH | In-memory timeline, rendered to MP4 by `render_start` / `render_with_preset`. Transport tools are unsupported (no GUI). |
 | `vegas` (default) | MAGIX VEGAS Pro via `ScriptPortal.Vegas` | Yes | Windows, licensed VEGAS Pro 22+ (VEGAS Pro 2027 is detected too) | C# host inside VEGAS on `127.0.0.1:8752`. Application Extension (auto-start) or Script Menu mode. Native Titles & Text, VideoMotion, render templates. |
 | `resolve` (aliases `davinci`, `davinci-resolve`) | DaVinci Resolve via `DaVinciResolveScript` | Yes | **Resolve Studio 21.1+**, Preferences > System > General > External scripting = Local | The free edition has no scripting API since 21.1. Studio extras: subtitles from audio, Smart Reframe, voice isolation. |
-| `otio` (aliases `fcpxml`, `mlt`, `kdenlive`, `shotcut`) | In-memory timeline interchange | No | Nothing extra | `save_project` writes `.otio`, `.fcpxml` or `.mlt`. Timeline I/O only, not a renderer. |
+| `otio` (aliases `fcpxml`, `mlt`, `kdenlive`, `shotcut`) | In-memory timeline interchange | No | Nothing extra | `save_project` writes `.otio`, `.fcpxml`, `.mlt` or `.xmeml` (FCP7 XML), with markers, or a `.chapters.txt` / `.chapters.srt` chapter list. Timeline I/O only, not a renderer. |
 
 `vegas` stays the default so existing installs keep working. For a first run,
 set `DIRECTOR_EDITOR=ffmpeg`. Call `list_editors`, `editor_info` and
@@ -86,6 +86,7 @@ source .venv/bin/activate          # Windows: .venv\Scripts\activate
 pip install -e .                   # add ".[whisper]" for local transcription
                                    # ".[analysis]" for numpy STFT / encode-aware TP
                                    # ".[denoise]" for optional DeepFilterNet
+                                   # ".[ocr]" for on-screen text (needs tesseract)
 ```
 
 Smoke-test it without an MCP client:
@@ -162,7 +163,7 @@ A ready-made agent skill that explains the typical tool flow lives in
 
 ## Tool catalog
 
-102 tools, generated from the server's registered tool list. Tool names are
+107 tools, generated from the server's registered tool list. Tool names are
 stable across backends; unsupported calls return `{"ok": false, ...}` with a
 reason instead of raising.
 
@@ -176,9 +177,9 @@ reason instead of raising.
 | Mixing and transitions (4) | `set_envelope_points`, `apply_crossfade`, `apply_ducking`, `apply_timeline` (`edit.json` renderer or a named audio op) |
 | Markers (3) | `add_marker`, `list_markers`, `delete_marker` |
 | Transport, live NLEs only (3) | `transport_play`, `transport_stop`, `transport_seek` |
-| Render and delivery (11) | `list_render_templates`, `render_start`, `render_status`, `wait_for_render`, `render_with_preset`, `verify_output`, `write_edit_sidecar`, `export_review_pack`, `pick_frame`, `compose_thumbnail`, `frame_check` |
-| Analysis, no NLE needed (12) | `probe_media`, `detect_scenes`, `analyze_audio`, `score_hook`, `analyze_noise_floor`, `transcribe_media`, `stitch_session`, `session_lookup`, `detect_region_presence`, `repair_media`, `file_still_writing`, `attribute_speakers` |
-| Quality, no NLE needed (8) | `check_output`, `validate_profile`, `check_loop`, `check_media`, `check_seams`, `snap_cuts`, `check_speed_ramps`, `fits_cap` |
+| Render and delivery (12) | `list_render_templates`, `render_start`, `render_status`, `wait_for_render`, `render_with_preset`, `verify_output`, `write_edit_sidecar`, `export_review_pack`, `pick_frame`, `pick_thumbnail_frames`, `compose_thumbnail`, `frame_check` |
+| Analysis, no NLE needed (14) | `probe_media`, `detect_scenes`, `analyze_audio`, `score_hook`, `analyze_noise_floor`, `transcribe_media`, `stitch_session`, `session_lookup`, `detect_region_presence`, `repair_media`, `file_still_writing`, `attribute_speakers`, `read_screen_regions`, `match_template` |
+| Quality, no NLE needed (11) | `check_output`, `check_parity`, `validate_profile`, `check_loop`, `check_media`, `check_seams`, `snap_cuts`, `check_speed_ramps`, `fits_cap`, `verify_sync`, `tape_audit` |
 | Captions, no NLE needed (2) | `generate_captions`, `burn_captions` |
 | Story formats and pacing, no NLE needed (4) | `list_story_formats`, `plan_story_edit`, `chapters_from_beats`, `measure_pacing` |
 | File-level FFmpeg ops, no NLE needed (16) | `cut_media`, `concat_media`, `reframe_media`, `mix_audio`, `normalize_audio`, `add_music_bed`, `bleep_spans`, `insert_audio`, `replace_audio_span`, `loop_fades`, `master_audio`, `audio_cleanup`, `blur_media`, `compose_layout`, `track_circle`, `make_text_card` |
@@ -187,7 +188,11 @@ reason instead of raising.
 
 Times on the wire are always **seconds** (`start_seconds`, `length_seconds`).
 `length_seconds=-1` means "use the full remaining media length".
-`render_with_preset` knows `vertical` (1080x1920), `1080p` and `4k`.
+`render_with_preset` knows `vertical` (1080x1920), `1080p` and `4k`, plus the
+MP4 delivery presets `vertical_30` (1080x1920 30p), `hd_30`, `hd_60` (1920x1080)
+and `uhd` (3840x2160 30p): x264 CRF 19, yuv420p, AAC 192k 48 kHz, `+faststart`.
+The exact ffmpeg args are in `server/rushcut/render/presets.py`;
+`verify_output(path, preset="hd_60")` checks each field.
 
 ## Quality checks
 
@@ -219,6 +224,43 @@ I/O errors. `--mode strict|warn|off` overrides `quality.gate` in the profile.
 
 The same checks are the MCP tool `check_output`. `render_with_preset` also
 runs them when `edit_meta.profile` is set.
+
+### A/V sync and recording audits
+
+`verify_sync` (MCP tool and `rushcut verify-sync`) measures how far a file sits
+from a reference, in audio and in picture, and the resulting A/V offset.
+FFmpeg plus numpy (`pip install 'rushcut-mcp[analysis]'`); no NLE.
+
+```bash
+# whole-file stream copy or render of SOURCE
+rushcut verify-sync render.mkv --source source.mkv
+# a window that starts 600 s into the source; sample at 2 s, 60 s and 118 s of the window
+rushcut verify-sync window.mkv --source source.mkv --source-start 600 --points 2,60,118
+```
+
+- Audio: the whole needed range is decoded once and sliced by sample, then
+  band-limited cross-correlated against the source (16 kHz, 0.06 ms steps).
+  It never seeks with `-ss`, whose error is the quantity being measured. The
+  source is decoded from t=0 up to the last sample point, so long sources cost time.
+- Picture: decoded frames are matched by signature using the decoder's real
+  frame times, not `n/fps`. A stream-copied picture decodes bit-identically
+  (`exact_frame`); a re-encode matches closely (`near_frame`); if neither,
+  motion-energy correlation is used and labelled `motion_xcorr`.
+- Output: per-point lags, `audio.lag_ms`, `picture.lag_ms`, `av_offset_ms`
+  (picture minus audio, positive = picture late against sound), `audio.drift_ms`
+  across the points, and `findings`. Positive always means later than the source.
+  Exit code 2 when a tolerance is exceeded.
+- Without `--source` it reports container facts only.
+
+`tape_audit` (`rushcut tape-audit FOLDER`) scans every recording in a folder
+without decoding: it reads the first packets and the last `--tail` seconds of
+packet timestamps per stream, and flags audio ending away from video, A/V start
+skew, unreadable duration (unfinalized files) and video timestamp gaps (dropped
+frames) in the tail. It runs `nice`d, with 2 probe workers by default.
+
+Stitching pieces together with `n/fps` instead of real packet timestamps drifts
+about 1 ms per piece; `verify_sync` points at the first and last piece so the
+drift shows up as `audio.drift_ms` or a growing `picture.lag_ms`.
 
 ### Speech boundaries
 
@@ -291,9 +333,36 @@ Slice with `start_seconds` / `end_seconds`; returned times stay absolute to
 the source. Long files are chunked (default 10 min, 30 s overlap),
 drift-checked, and cached when `cache_dir` / `run_dir` is set. Separate mic
 and mix tracks can label words `host` / `other` / `overlap` via
-`attribute_speakers`. On-screen OCR remains #26. Unfinalized recordings
+`attribute_speakers`. On-screen text and graphics: see below. Unfinalized recordings
 (MKV with no header duration) are flagged by `probe_media` and remuxed by
 `repair_media` / `stitch_session`.
+
+### On-screen text and graphics
+
+Two file-level tools read what is drawn on screen. Both are local and
+CPU-only, sample frames at `fps` (default 2, so times are within one
+sampling step), skip regions whose pixels did not change, and cache results
+by file fingerprint plus parameters (`RUSHCUT_CACHE_DIR`, default the system
+temp folder). Each result carries `frames_read` and `runtime_seconds`.
+
+- `read_screen_regions(path, regions, fps=2, start_seconds=None,
+  end_seconds=None, min_confidence=0.95)` OCRs each named region
+  (`{name, rect, whitelist?, numeric?}`) with tesseract and emits only changes:
+  `[{t, region, text, confidence}]`. The first event per region is its value
+  at `start_seconds`. `numeric: true` restricts to digits plus `,.$` and adds
+  a parsed `value`. Reads under the confidence floor (global or per region)
+  are listed in `rejected`, not emitted. Needs the `.[ocr]` extra and the
+  `tesseract` binary; without them the tool returns `{"ok": false, "error":
+  ..., "install": "pip install 'rushcut-mcp[ocr]'"}`.
+- `match_template(path, templates, regions=None, fps=2, threshold=0.8,
+  min_duration=0.5, merge_gap=0.5)` finds fixed graphics (banner, icon,
+  pop-up PNGs) by normalized cross-correlation and returns
+  `[{start, end, template, score, rect}]` spans. Uses OpenCV when it is
+  installed, numpy otherwise. `regions` limits the search area.
+
+Rects are `{x,y,w,h}` or `[x,y,w,h]`, in pixels or 0-1 fractions. Both tools
+also read regions and templates from a profile's `screen` block (below) when
+`regions` / `templates` are omitted.
 
 ### `edit_profile.yaml`
 
@@ -318,6 +387,12 @@ quality:
 shorts:
   max_seconds: 30.0
   loop: true
+screen:                      # optional: read_screen_regions / match_template
+  regions:
+    - {name: counter, rect: [0.02, 0.03, 0.25, 0.08], numeric: true}
+    - {name: status, rect: {x: 40, y: 960, w: 600, h: 60}}
+  templates:
+    - {name: banner, path: templates/banner.png, region: status, threshold: 0.85}
 output_roots:
   - D:\\MediaOut
 work_roots:
