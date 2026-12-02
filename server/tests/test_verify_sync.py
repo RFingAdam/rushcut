@@ -45,10 +45,8 @@ def test_delayed_audio_is_measured(source: Path, tmp_path: Path) -> None:
     _ff("-i", str(source), "-c:v", "copy", "-af", "adelay=120:all=1", "-c:a", "aac", str(bad))
     r = verify_sync(str(bad), str(source))
     assert r["ok"] is False
-    base = verify_sync(str(_copy_cut(source, tmp_path)), str(source))
-    delta = r["audio"]["lag_ms"] - base["audio"]["lag_ms"]
-    assert delta == pytest.approx(120.0, abs=1.0)
-    assert r["av_offset_ms"] < -90
+    # Absolute lags also carry the remux's own start shift; the offset between them does not.
+    assert r["av_offset_ms"] == pytest.approx(-120.0, abs=2.0)
     assert any("A/V offset" in f for f in r["findings"])
 
 
@@ -171,3 +169,15 @@ def test_nice_only_when_available(monkeypatch: pytest.MonkeyPatch) -> None:
     assert sync._nice(["ffmpeg"]) == ["/usr/bin/nice", "-n", "15", "ffmpeg"]
     monkeypatch.setenv("RUSHCUT_NO_NICE", "1")
     assert sync._nice(["ffmpeg"]) == ["ffmpeg"]
+
+
+@pytest.mark.parametrize("offset", ["0", "100"])
+def test_times_count_from_file_start_not_raw_timestamps(source: Path, tmp_path: Path, offset: str) -> None:
+    """MPEG-TS starts above zero; it must still line up with a source at zero."""
+    ts = tmp_path / "offset.ts"
+    _ff("-i", str(source), "-c", "copy", "-output_ts_offset", offset, "-f", "mpegts", str(ts))
+    for video, ref in ((ts, ts), (ts, source), (source, ts)):
+        r = verify_sync(str(video), str(ref))
+        assert len(r["audio"]["points"]) == 3, r
+        assert abs(r["audio"]["lag_ms"]) < 50, r
+        assert abs(r["av_offset_ms"]) < 2.0, r

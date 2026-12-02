@@ -20,6 +20,8 @@ Method notes (these come from real drift hunts):
   stitching pieces with ``n/fps`` instead of real packet timestamps drifts
   about 1 ms per piece. When no exact match exists (re-encoded, static scene)
   it falls back to motion-energy cross-correlation.
+* All times (``source_start``, sample points) count from the start of each
+  file, as ``-ss`` does, not raw timestamps: MPEG-TS starts well above zero.
 * Sign convention: positive means the checked file is LATER than the
   reference.
 """
@@ -122,7 +124,6 @@ def _stream_info(path: str) -> dict[str, Any]:
             return None
     return {
         "duration": _f(fmt.get("duration")),
-        "start_time": 0.0,  # picture times are raw pts on both sides
         "format_start": _f(fmt.get("start_time")) or 0.0,
         "video_start": (_f(vids[0].get("start_time")) or 0.0) if vids else 0.0,
         "audio_starts": [_f(a.get("start_time")) or 0.0 for a in auds],
@@ -130,6 +131,12 @@ def _stream_info(path: str) -> dict[str, Any]:
         "has_video": bool(vids),
         "audio_streams": len(auds),
     }
+
+
+def _audio_offset(info: dict[str, Any], stream: int) -> float:
+    """Where audio ``stream`` begins, in seconds from the start of its file."""
+    starts = info["audio_starts"]
+    return starts[stream] - info["format_start"] if stream < len(starts) else 0.0
 
 
 # --------------------------------------------------------------------- audio
@@ -254,8 +261,8 @@ def _exact_video_match(
 ) -> dict[str, Any]:
     np = _np()
     span = 1.0
-    cf, cp = _frames(video, v_start + t, span, (_SIG_W, _SIG_H), None, timeout)
-    sf, sp = _frames(source, s_start + source_start + t - 0.5, span + 1.0, (_SIG_W, _SIG_H), None, timeout)
+    cf, cp = _frames(video, t, span, (_SIG_W, _SIG_H), None, timeout)
+    sf, sp = _frames(source, source_start + t - 0.5, span + 1.0, (_SIG_W, _SIG_H), None, timeout)
     if len(cf) < 3 or len(sf) < 3:
         return {"t": t, "matched": False, "reason": "too few frames decoded"}
     lags, dists = [], []
@@ -283,12 +290,12 @@ def _motion(path: str, ss: float, span: float, fps: float, timeout: float) -> An
     return np.r_[0, np.abs(np.diff(f, axis=0)).mean(axis=1)]
 
 
-def _motion_video_lag(video: str, source: str, v_start: float, s_start: float, source_start: float,
+def _motion_video_lag(video: str, source: str, source_start: float,
                       t: float, fps: float, timeout: float) -> dict[str, Any]:
     np = _np()
     fps = fps if fps > 0 else 30.0
-    a = _motion(video, v_start + t, 8.0, fps, timeout)
-    b = _motion(source, s_start + source_start + t, 8.0, fps, timeout)
+    a = _motion(video, t, 8.0, fps, timeout)
+    b = _motion(source, source_start + t, 8.0, fps, timeout)
     m = min(len(a), len(b))
     if m < 16:
         return {"t": t, "matched": False, "reason": "clip too short for motion correlation"}
@@ -308,9 +315,9 @@ def _video_check(video: str, source: str, vinfo: dict[str, Any], sinfo: dict[str
                  times: list[float], timeout: float) -> dict[str, Any]:
     pts = []
     for t in times:
-        r = _exact_video_match(video, source, vinfo["start_time"], sinfo["start_time"], source_start, t, 1.5, timeout)
+        r = _exact_video_match(video, source, vinfo["format_start"], sinfo["format_start"], source_start, t, 1.5, timeout)
         if not r["matched"]:
-            r = _motion_video_lag(video, source, vinfo["start_time"], sinfo["start_time"], source_start, t,
+            r = _motion_video_lag(video, source, source_start, t,
                                   vinfo["fps"], timeout)
         pts.append(r)
     np = _np()
@@ -377,8 +384,8 @@ def verify_sync(
             return {"ok": False, "error": "no usable sample points inside the video"}
         audio = _audio_check(video, source, source_start, vinfo["duration"], times, window_seconds,
                              max_lag_ms, audio_stream, timeout,
-                             c_start=vinfo["audio_starts"][audio_stream] if audio_stream < len(vinfo["audio_starts"]) else 0.0,
-                             s_start=sinfo["audio_starts"][audio_stream] if audio_stream < len(sinfo["audio_starts"]) else 0.0)
+                             c_start=_audio_offset(vinfo, audio_stream),
+                             s_start=_audio_offset(sinfo, audio_stream))
         result["audio"] = audio
         if audio["lag_ms"] is None:
             result["findings"].append("audio: no reliable correlation (wrong source_start, or different audio)")
