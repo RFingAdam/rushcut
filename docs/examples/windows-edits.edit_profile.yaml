@@ -25,6 +25,19 @@ transcript:
   model: auto
 quality:
   gate: strict
+  min_score: 8
+  max_refine_passes: 3
+  length_s: 60
+  black_frozen_s: 0.5
+  loudness:
+    target_lufs: -14
+    tolerance_lu: 1
+    true_peak_limit: -1.5
+    mode: fail
+  pacing:
+    max_dead_air_s: 8
+    hook_within_s: 3
+    mode: fail
   speech_boundary:
     pad_seconds: 0.12
     mode: fail

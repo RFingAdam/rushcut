@@ -6,15 +6,32 @@ import os
 from pathlib import Path
 from typing import Any
 
+from ..analysis.loudness import measure_loudness
 from ..analysis.transcript import analyze_transcript, speech_spans_from_audio
 from ..profile import EditProfile, load_profile, profile_from_data
 from ..render.sidecar import verify_output
+from .captions_area import check_caption_safe_area
+from .chapters import check_chapters
 from .coverage import check_must_include
 from .delivery import check_duration_cap, check_frame1_not_black
+from .director import check_director_score
 from .features import check_required_features
 from .loop import check_loop, check_loop_audio, check_loop_video
 from .media import check_media
+from .objective import (
+    DEFAULT_BLACK_FROZEN_S,
+    DEFAULT_LU_TOLERANCE,
+    DEFAULT_LUFS,
+    DEFAULT_TRUE_PEAK,
+    check_av_offset,
+    check_black_frozen,
+    check_clipped_audio,
+    check_duration,
+    check_loudness,
+)
+from .pacing_checks import check_dead_air, check_first_speech
 from .ramps import check_speed_ramps, extract_ramp_steps
+from .refine import feedback_from_result
 from .seams import check_seams
 from .sources import check_source_preference, sources_from_edit
 from .speech import (
@@ -107,23 +124,26 @@ def _edit_from_target(target: str | None, edit: Any) -> dict[str, Any] | None:
 
 
 def _apply_gate(check: dict[str, Any], gate: str) -> dict[str, Any]:
-    """Translate per-check pass into failure vs warning using the gate mode."""
+    """Translate per-check pass into failure vs warning using the gate mode.
+
+    ``pass`` stays the metric result. Warn/off change severity so the gate
+    does not fail, while report.json still shows the check failed.
+    """
     out = dict(check)
     mode = str(check.get("mode") or "fail").lower()
     skipped = bool(check.get("skipped"))
     passed = bool(check.get("pass"))
+    out["metric_pass"] = passed
     out["severity"] = "info"
     if skipped or passed:
         return out
     if gate == "off" or mode == "off":
-        out["pass"] = True
         out["severity"] = "info"
+        out["skipped"] = True
         out["note"] = (out.get("note") or "") + (" " if out.get("note") else "") + "gate=off"
         return out
     if gate == "warn" or mode == "warn":
         out["severity"] = "warning"
-        # warn-mode checks do not fail the gate
-        out["pass"] = True
         out["warned"] = True
         return out
     out["severity"] = "error"
@@ -155,6 +175,11 @@ def run_checks(
     ramp_pad_seconds: float | None = None,
     word_confidence_min: float | None = None,
     shift_ramps: bool = False,
+    director_score: float | None = None,
+    director_reason: str | None = None,
+    version: str | None = None,
+    chapters: Any = None,
+    captions: Any = None,
 ) -> dict[str, Any]:
     """Run the public quality checks. Directors pass any cut list shape."""
     profile_obj: EditProfile | None = None
@@ -181,6 +206,34 @@ def run_checks(
                     break
         if transcript is None and run_info.get("transcript.json"):
             transcript = run_info["transcript.json"]
+        if chapters is None:
+            for name in ("chapters.json", "chapters.txt"):
+                candidate = Path(run_info["dir"]) / name
+                if candidate.is_file():
+                    chapters = str(candidate)
+                    break
+        if captions is None:
+            out_dir = Path(run_info["dir"]) / "out"
+            search = [Path(run_info["dir"])]
+            if out_dir.is_dir():
+                search.append(out_dir)
+            for folder in search:
+                found = sorted(folder.glob("*.ass"))
+                if found:
+                    captions = str(found[0])
+                    break
+        if director_score is None:
+            director_file = Path(run_info["dir"]) / "director.json"
+            if director_file.is_file():
+                try:
+                    director_doc = _load_json(director_file)
+                except (OSError, json.JSONDecodeError):
+                    director_doc = None
+                if isinstance(director_doc, dict):
+                    if director_doc.get("score") is not None:
+                        director_score = float(director_doc["score"])
+                    if director_reason is None:
+                        director_reason = director_doc.get("reason")
 
     edit_doc = _edit_from_target(target, edit)
     if cuts is None and edit_doc is not None:
@@ -202,10 +255,13 @@ def run_checks(
     turn_mode = profile_obj.quality.turn_completeness.mode if profile_obj else "warn"
     seams_mode = profile_obj.quality.seams.mode if profile_obj else "warn"
     ramp_mode = profile_obj.quality.speed_ramps.mode if profile_obj else "fail"
+    pacing_mode = profile_obj.quality.pacing.mode if profile_obj else "fail"
+    loudness_mode = profile_obj.quality.loudness.mode if profile_obj else "fail"
     feature_mode = "fail"
     source_mode = profile_obj.source_preference.on_mismatch if profile_obj else "fail"
     if gate == "off":
         speech_mode = turn_mode = seams_mode = ramp_mode = feature_mode = source_mode = "off"
+        pacing_mode = loudness_mode = "off"
 
     words: list[dict[str, Any]] | None = None
     speech: Any = None
@@ -382,8 +438,10 @@ def run_checks(
         )
         checks.append(_apply_gate(raw_ramps, gate))
 
+    media_verify: dict[str, Any] | None = None
     if media_path:
         verify = verify_output(media_path)
+        media_verify = verify
         verify_check = {
             "id": "verify_output",
             "pass": bool(verify.get("ok")),
@@ -480,7 +538,122 @@ def run_checks(
                 media_check["pass"] = False
             checks.append(_apply_gate(media_check, gate))
 
-    failures = [c for c in checks if not c.get("pass") and c.get("severity") == "error"]
+        raw_av = check_av_offset(media_path, verify=verify, mode="fail")
+        checks.append(_apply_gate(raw_av, gate))
+        length_s = profile_obj.quality.length_s if profile_obj else None
+        raw_dur = check_duration(
+            media_path,
+            length_s=length_s,
+            mode="fail" if length_s is not None else "off",
+        )
+        if not raw_dur.get("skipped"):
+            checks.append(_apply_gate(raw_dur, gate))
+        black_limit = (
+            profile_obj.quality.black_frozen_s if profile_obj else DEFAULT_BLACK_FROZEN_S
+        )
+        raw_black = check_black_frozen(
+            media_path, max_stretch_s=float(black_limit), mode="fail"
+        )
+        checks.append(_apply_gate(raw_black, gate))
+        loud_settings = profile_obj.quality.loudness if profile_obj else None
+        loud_measured = measure_loudness(media_path)
+        raw_loud = check_loudness(
+            media_path,
+            target_lufs=float(loud_settings.target_lufs) if loud_settings else DEFAULT_LUFS,
+            tolerance_lu=float(loud_settings.tolerance_lu) if loud_settings else DEFAULT_LU_TOLERANCE,
+            true_peak_limit=float(loud_settings.true_peak_limit) if loud_settings else DEFAULT_TRUE_PEAK,
+            measured=loud_measured,
+            mode=loudness_mode,
+        )
+        checks.append(_apply_gate(raw_loud, gate))
+        raw_clip = check_clipped_audio(media_path, measured=loud_measured, mode="fail")
+        checks.append(_apply_gate(raw_clip, gate))
+
+    chapter_doc = chapters
+    if chapter_doc is None and isinstance(edit_doc, dict):
+        chapter_doc = edit_doc.get("chapters") or edit_doc.get("markers")
+    chapter_doc = _maybe_chapters(chapter_doc)
+    total_s = None
+    if media_verify:
+        probed = media_verify.get("probe") or {}
+        total_s = (
+            probed.get("stream_max_duration_seconds")
+            or probed.get("duration_seconds")
+            or media_verify.get("duration_seconds")
+        )
+    cut_duration = _duration_from_cuts(cuts)
+    raw_ch = check_chapters(
+        chapter_doc,
+        total_seconds=total_s,
+        mode="fail",
+    )
+    if not raw_ch.get("skipped"):
+        checks.append(_apply_gate(raw_ch, gate))
+
+    caption_src = captions
+    if caption_src is None:
+        caption_src = artifacts.get("ass") or artifacts.get("ass_path") or artifacts.get("srt")
+    if caption_src is None and isinstance(edit_doc, dict):
+        cap = edit_doc.get("captions")
+        if isinstance(cap, dict):
+            caption_src = cap.get("ass_path") or cap.get("path") or cap.get("ass")
+        elif isinstance(cap, str):
+            caption_src = cap
+    if caption_src:
+        raw_cap = check_caption_safe_area(caption_src, mode="fail")
+        if not raw_cap.get("skipped"):
+            checks.append(_apply_gate(raw_cap, gate))
+
+    pacing = profile_obj.quality.pacing if profile_obj else None
+    speech_words = words
+    if speech_words is None and isinstance(speech, dict):
+        speech_words = list(speech.get("words") or [])
+    duration_s = total_s or cut_duration
+    if duration_s is None and speech_words:
+        ends = []
+        for word in speech_words:
+            raw = word.get("end_seconds", word.get("e", word.get("end")))
+            try:
+                ends.append(float(raw))
+            except (TypeError, ValueError):
+                continue
+        if ends:
+            duration_s = max(ends)
+    if speech_words and duration_s:
+        raw_dead = check_dead_air(
+            speech_words,
+            duration_seconds=float(duration_s),
+            max_dead_air_s=float(pacing.max_dead_air_s) if pacing else 8.0,
+            mode=pacing_mode,
+        )
+        checks.append(_apply_gate(raw_dead, gate))
+    shorts = _shorts_settings(profile_obj)
+    if speech_words and shorts is not None:
+        raw_hook = check_first_speech(
+            speech_words,
+            hook_within_s=float(pacing.hook_within_s) if pacing else 3.0,
+            mode=pacing_mode,
+        )
+        checks.append(_apply_gate(raw_hook, gate))
+
+    min_score = profile_obj.quality.min_score if profile_obj else 8.0
+    if director_score is not None:
+        raw_dir = check_director_score(
+            director_score,
+            min_score=float(min_score),
+            reason=director_reason,
+            mode="fail",
+        )
+        checks.append(_apply_gate(raw_dir, gate))
+
+    failures = [
+        c
+        for c in checks
+        if not c.get("pass")
+        and not c.get("skipped")
+        and not c.get("warned")
+        and c.get("severity") == "error"
+    ]
     warnings = [c for c in checks if c.get("warned") or c.get("severity") == "warning"]
     passed = not failures
     ok = passed if gate != "off" else True
@@ -488,6 +661,16 @@ def run_checks(
     if not checks:
         error = "no checks ran: pass a target, or inputs such as --transcript/--cuts/--edit"
         passed = ok = False
+    director_block = None
+    for check in checks:
+        if check.get("id") == "director_score" and not check.get("skipped"):
+            director_block = {
+                "score": check.get("value"),
+                "reason": check.get("reason") or director_reason,
+                "pass": bool(check.get("pass")),
+                "limit": check.get("limit"),
+            }
+            break
     result = {
         "ok": ok,
         "passed": passed,
@@ -497,7 +680,10 @@ def run_checks(
         "failures": failures,
         "warnings": warnings,
         "target": os.path.abspath(target) if target else None,
+        "version": version,
+        "director": director_block,
     }
+    result["feedback"] = feedback_from_result(result)
     if error:
         result["error"] = error
     report_dest = None
@@ -505,9 +691,58 @@ def run_checks(
         report_dest = Path(run_info["dir"]) / "report.json"
     elif media_path:
         report_dest = Path(media_path).with_name("report.json")
+    elif target_path is not None:
+        report_dest = (
+            (target_path / "report.json") if target_path.is_dir() else target_path.with_name("report.json")
+        )
     if report_dest is not None:
         result["report_path"] = write_report(result, report_dest)
     return result
+
+
+def _duration_from_cuts(cuts: Any) -> float | None:
+    points = cut_points_from_cuts(cuts)
+    if not points:
+        return None
+    times = [float(p["at_seconds"]) for p in points if p.get("at_seconds") is not None]
+    if not times:
+        return None
+    span = max(times) - min(times)
+    return span if span > 0 else max(times)
+
+
+def _maybe_chapters(value: Any) -> Any:
+    if value is None or isinstance(value, (dict, list)):
+        return value
+    text = str(value).strip()
+    if text.startswith("[") or text.startswith("{"):
+        try:
+            return json.loads(text)
+        except json.JSONDecodeError:
+            pass
+    path = Path(str(value))
+    if not path.is_file():
+        return value
+    if path.suffix.lower() in {".json"}:
+        return _load_json(path)
+    rows: list[dict[str, Any]] = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.lower().startswith("chapter"):
+            continue
+        parts = line.split(None, 1)
+        stamp = parts[0]
+        title = parts[1] if len(parts) > 1 else ""
+        bits = stamp.split(":")
+        try:
+            nums = [int(b) for b in bits]
+        except ValueError:
+            continue
+        seconds = 0
+        for n in nums:
+            seconds = seconds * 60 + n
+        rows.append({"t_sec": float(seconds), "title": title})
+    return rows
 
 
 def _shorts_settings(profile_obj: Any) -> Any:
@@ -524,12 +759,14 @@ def _shorts_settings(profile_obj: Any) -> Any:
 
 
 def write_report(result: dict[str, Any], dest: str | os.PathLike[str] | None = None) -> str | None:
-    """Write report.json with ``{id, pass, value, limit}`` per check."""
+    """Write report.json and report.md: every check, director score, version."""
     path: Path | None = None
     if dest:
         path = Path(dest)
         if path.is_dir() or str(dest).endswith(os.sep):
             path = path / "report.json"
+        elif path.suffix.lower() not in {".json", ".md"}:
+            path = path / "report.json" if path.exists() and path.is_dir() else path
     elif result.get("report_path"):
         path = Path(str(result["report_path"]))
     elif result.get("target"):
@@ -537,6 +774,8 @@ def write_report(result: dict[str, Any], dest: str | os.PathLike[str] | None = N
         path = (target / "report.json") if target.is_dir() else target.with_name("report.json")
     if path is None:
         return None
+    if path.suffix.lower() == ".md":
+        path = path.with_name("report.json")
     path.parent.mkdir(parents=True, exist_ok=True)
     checks = []
     for check in result.get("checks") or []:
@@ -546,6 +785,11 @@ def write_report(result: dict[str, Any], dest: str | os.PathLike[str] | None = N
                 "pass": bool(check.get("pass")),
                 "value": check.get("value"),
                 "limit": check.get("limit"),
+                "at_s": check.get("at_s"),
+                "detail": check.get("detail") or check.get("reason"),
+                "warned": bool(check.get("warned")),
+                "skipped": bool(check.get("skipped")),
+                "severity": check.get("severity"),
             }
         )
     payload = {
@@ -554,21 +798,38 @@ def write_report(result: dict[str, Any], dest: str | os.PathLike[str] | None = N
         "gate": result.get("gate"),
         "profile_id": result.get("profile_id"),
         "target": result.get("target"),
+        "version": result.get("version"),
+        "director": result.get("director"),
         "checks": checks,
-        "failures": [c["id"] for c in checks if not c.get("pass")],
+        "failures": [
+            c.get("id") if isinstance(c, dict) else c for c in (result.get("failures") or [])
+        ]
+        or [c["id"] for c in checks if not c.get("pass") and not c.get("warned") and not c.get("skipped")],
+        "feedback": result.get("feedback") or feedback_from_result(result),
     }
     path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    md_path = path.with_name("report.md")
+    md_path.write_text(format_report(result), encoding="utf-8")
     return str(path)
 
 
 def format_report(result: dict[str, Any]) -> str:
     status = "PASS" if result.get("ok") else "FAIL"
     lines = [f"rushcut check: {status} (gate={result.get('gate')})"]
+    if result.get("version") is not None:
+        lines.append(f"  version: {result.get('version')}")
+    director = result.get("director")
+    if isinstance(director, dict):
+        reason = director.get("reason") or ""
+        lines.append(
+            f"  director: score={director.get('score')} "
+            f"(min {director.get('limit')}) {reason}".rstrip()
+        )
     if result.get("error"):
         lines.append(f"  error: {result['error']}")
     for check in result.get("checks") or []:
         cid = check.get("id")
-        if check.get("skipped") and check.get("pass"):
+        if check.get("skipped"):
             mark = "skip"
         elif check.get("warned"):
             mark = "warn"

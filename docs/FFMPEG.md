@@ -51,7 +51,7 @@ File-level tools (no timeline required):
 | `analyze_noise_floor` / `audio_cleanup` | band floors, notches, high-pass, optional adaptive tonal / mid-side |
 | `generate_captions` / `burn_captions` | SRT + ASS (chunking, mask, karaoke); burn-in timeout/preset/CRF scale with program length |
 | `detect_scenes` / `analyze_audio` / `transcribe_media` / `score_hook` | grounding (chunked/cached word timestamps; optional diarize / mic-mix attribution; `initial_prompt`; opening-window hook score) |
-| `check_output` / `rushcut check` | speech-boundary, seams, speed ramps, must_include, required features, source preference, Shorts duration/loop |
+| `check_output` / `rushcut check` | speech-boundary, seams, speed ramps, must_include, required features, source preference, Shorts duration/loop, objective gate (duration, A/V, loudness, black/freeze, pacing, captions, chapters, director score), `refine_until_pass` |
 | `check_parity` / `rushcut check --parity` | layout SSIM/MAD vs an approved cut; `--json PATH` writes the report |
 | `check_seams` / `snap_cuts` | envelope dBFS at each cut, snap to nearest dip |
 | `check_speed_ramps` | flag speed ≠ 1 steps that cover a word |

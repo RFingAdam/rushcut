@@ -220,7 +220,26 @@ rushcut profile validate edit_profile.yaml
 
 Exit `0` if the gate passes, `2` if a failing check remains, `1` on usage or
 I/O errors. `--mode strict|warn|off` overrides `quality.gate` in the profile.
-`--json` prints the full report.
+`--json` prints the full report. Each run writes `report.json` and `report.md`
+next to the target (every check, director score and reason, pass/fail, version).
+
+Pass means every objective check passes, and when a director scores the cut,
+`score >= quality.min_score`. Objective checks (thresholds from the profile):
+duration within `quality.length_s`, A/V offset under one video frame (or one
+AAC encoder delay, 1024 samples, when that is larger), integrated
+loudness within ±1 LU of target and true peak at the limit, no black/frozen
+stretch over `quality.black_frozen_s`, no dead air over
+`quality.pacing.max_dead_air_s`, first speech within
+`quality.pacing.hook_within_s` on Shorts, captions inside the platform safe
+area, no clipped audio, YouTube-valid chapters (first at 0:00, each ≥ 10 s).
+They reuse `verify_output` (A/V offset, probe) rather than duplicating it.
+
+A director may pass `--director-score` / `--director-reason` (or
+`director_score` on `check_output`). Failing check ids and values come back as
+`feedback`. `refine_until_pass(produce, max_passes=quality.max_refine_passes)`
+feeds that into a director refine callback, stops early when a pass does not
+improve, and keeps the best version. Rushcut does not implement the subjective
+score; that stays in the director.
 
 The same checks are the MCP tool `check_output`. `render_with_preset` also
 runs them when `edit_meta.profile` is set.

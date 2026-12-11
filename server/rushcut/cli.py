@@ -147,6 +147,35 @@ def _build_parser() -> argparse.ArgumentParser:
     check.add_argument("--envelope", help="Mic envelope JSON or audio path")
     check.add_argument("--mic-audio", dest="mic_audio", help="Isolated mic audio for seam scoring")
     check.add_argument(
+        "--director-score",
+        type=float,
+        default=None,
+        dest="director_score",
+        help="Optional director 0-10 score; gate pass requires score >= quality.min_score",
+    )
+    check.add_argument(
+        "--director-reason",
+        default=None,
+        dest="director_reason",
+        help="Reason text that accompanies --director-score",
+    )
+    check.add_argument(
+        "--version",
+        default=None,
+        dest="version",
+        help="Version id this check applies to (written into report.json / report.md)",
+    )
+    check.add_argument(
+        "--chapters",
+        default=None,
+        help="JSON chapter list [{t_sec, title}] or a chapters.txt file",
+    )
+    check.add_argument(
+        "--captions",
+        default=None,
+        help="ASS/SRT captions to check against the platform safe area",
+    )
+    check.add_argument(
         "--json",
         nargs="?",
         const=True,
@@ -434,6 +463,11 @@ def _cmd_check(args: argparse.Namespace) -> int:
             check_media_output=bool(args.check_media_output),
             envelope=_envelope_arg(args.envelope),
             mic_audio=args.mic_audio,
+            director_score=getattr(args, "director_score", None),
+            director_reason=getattr(args, "director_reason", None),
+            version=getattr(args, "version", None),
+            chapters=getattr(args, "chapters", None),
+            captions=getattr(args, "captions", None),
         )
     except (OSError, ValueError, json.JSONDecodeError) as exc:
         print(f"rushcut check: error: {exc}", file=sys.stderr)
@@ -784,6 +818,11 @@ def check_output(
     ramp_pad_seconds: float | None = None,
     word_confidence_min: float | None = None,
     shift_ramps: bool = False,
+    director_score: float | None = None,
+    director_reason: str | None = None,
+    version: str | None = None,
+    chapters: Any = None,
+    captions: Any = None,
 ) -> dict[str, Any]:
     """Library/MCP facade for `rushcut check`."""
     try:
@@ -808,6 +847,11 @@ def check_output(
             ramp_pad_seconds=ramp_pad_seconds,
             word_confidence_min=word_confidence_min,
             shift_ramps=shift_ramps,
+            director_score=director_score,
+            director_reason=director_reason,
+            version=version,
+            chapters=chapters,
+            captions=captions,
         )
     except (OSError, ValueError) as exc:
         return {"ok": False, "error": str(exc)}

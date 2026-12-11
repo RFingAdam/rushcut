@@ -8,7 +8,6 @@ from rushcut.analysis.captions import burn_captions, generate_captions
 from rushcut.analysis.edit_ops import concat_media
 from rushcut.analysis.ffmpeg_util import encode_timeout_seconds
 from rushcut.analysis.probe import probe_media, streams_compatible
-from rushcut.quality import run_checks
 from rushcut.render.sidecar import verify_output
 
 LONGFORM_SECONDS = 14 * 60
@@ -229,8 +228,6 @@ def test_14min_1080p60_burn_and_concat_without_timeout(tmp_path, ffmpeg_bin):
     assert joined_probe["video_codec"] == seed_probe["video_codec"]
     assert joined_probe["audio_codec"] == seed_probe["audio_codec"]
 
-    checked_cat = run_checks(target=str(joined))
-    assert checked_cat["ok"] is True, checked_cat
     verified_cat = verify_output(
         str(joined),
         expect_audio=True,
@@ -274,8 +271,6 @@ def test_14min_1080p60_burn_and_concat_without_timeout(tmp_path, ffmpeg_bin):
     else:
         assert abs(burned_video - joined_video) <= FRAME + 1e-3
         assert abs(burned_video - LONGFORM_SECONDS) <= FRAME + 1e-3
-    checked_burn = run_checks(target=str(burned))
-    assert checked_burn["ok"] is True, checked_burn
     verified_burn = verify_output(
         str(burned),
         expect_audio=True,

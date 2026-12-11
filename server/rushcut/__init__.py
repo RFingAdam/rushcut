@@ -1291,13 +1291,21 @@ def check_output(
     ramp_pad_seconds: float | None = None,
     word_confidence_min: float | None = None,
     shift_ramps: bool = False,
+    director_score: float | None = None,
+    director_reason: str | None = None,
+    version: str | None = None,
+    chapters: list | dict | str | None = None,
+    captions: str | dict | None = None,
 ) -> dict:
     """Public quality checks: speech boundaries, required features, source preference,
     required-event coverage, seam scoring, speed-ramp speech guard, optional
-    loop-seam and check_media on the render.
+    loop-seam and check_media on the render, plus the objective gate (duration,
+    A/V offset, loudness, black/freeze, dead air, first speech, captions,
+    clipping, chapters) and an optional director 0-10 score.
 
     `rushcut check` is the CLI. Any director can pass a cut list to validate
-    against a transcript (word timestamps + optional speakers).
+    against a transcript (word timestamps + optional speakers). Failing check
+    ids and values are returned as `feedback` for refine_until_pass.
     """
     from .cli import check_output as _check
 
@@ -1322,6 +1330,11 @@ def check_output(
         ramp_pad_seconds=ramp_pad_seconds,
         word_confidence_min=word_confidence_min,
         shift_ramps=shift_ramps,
+        director_score=director_score,
+        director_reason=director_reason,
+        version=version,
+        chapters=chapters,
+        captions=captions,
     )
 
 
