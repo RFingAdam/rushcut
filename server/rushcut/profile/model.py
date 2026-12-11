@@ -121,18 +121,90 @@ class SpeedRampSettings(BaseModel):
         return value
 
 
+class PacingGateSettings(BaseModel):
+    """Dead-air and Shorts-hook thresholds for the public quality gate."""
+
+    model_config = ConfigDict(extra="allow")
+    max_dead_air_s: float = 8.0
+    hook_within_s: float = 3.0
+    mode: CheckMode = "fail"
+
+    @field_validator("mode", mode="before")
+    @classmethod
+    def _mode(cls, value: Any) -> Any:
+        return _coerce_mode(value)
+
+    @field_validator("max_dead_air_s", "hook_within_s")
+    @classmethod
+    def _non_negative(cls, value: float, info: Any) -> float:
+        if value < 0:
+            raise ValueError(f"quality.pacing.{info.field_name}: must be >= 0")
+        return value
+
+
+class LoudnessGateSettings(BaseModel):
+    """Integrated loudness and true-peak limits (EBU R128)."""
+
+    model_config = ConfigDict(extra="allow")
+    target_lufs: float = -14.0
+    tolerance_lu: float = 1.0
+    true_peak_limit: float = -1.5
+    mode: CheckMode = "fail"
+
+    @field_validator("mode", mode="before")
+    @classmethod
+    def _mode(cls, value: Any) -> Any:
+        return _coerce_mode(value)
+
+    @field_validator("tolerance_lu")
+    @classmethod
+    def _tolerance_non_negative(cls, value: float) -> float:
+        if value < 0:
+            raise ValueError("quality.loudness.tolerance_lu: must be >= 0")
+        return value
+
+
 class QualitySettings(BaseModel):
     model_config = ConfigDict(extra="allow")
     gate: GateMode = "strict"
+    min_score: float = 8.0
+    max_refine_passes: int = 3
+    length_s: float | None = None
+    black_frozen_s: float = 0.5
     speech_boundary: SpeechBoundarySettings = Field(default_factory=SpeechBoundarySettings)
     turn_completeness: TurnCompletenessSettings = Field(default_factory=TurnCompletenessSettings)
     seams: SeamsSettings = Field(default_factory=SeamsSettings)
     speed_ramps: SpeedRampSettings = Field(default_factory=SpeedRampSettings)
+    pacing: PacingGateSettings = Field(default_factory=PacingGateSettings)
+    loudness: LoudnessGateSettings = Field(default_factory=LoudnessGateSettings)
 
     @field_validator("gate", mode="before")
     @classmethod
     def _gate(cls, value: Any) -> Any:
         return _coerce_mode(value)
+
+    @field_validator("min_score")
+    @classmethod
+    def _min_score(cls, value: float) -> float:
+        if not 0 <= value <= 10:
+            raise ValueError("quality.min_score: must be in [0, 10]")
+        return value
+
+    @field_validator("max_refine_passes")
+    @classmethod
+    def _max_refine(cls, value: int) -> int:
+        if int(value) < 0:
+            raise ValueError("quality.max_refine_passes: must be >= 0")
+        return int(value)
+
+    @field_validator("length_s", "black_frozen_s")
+    @classmethod
+    def _positive_time(cls, value: float | None, info: Any) -> float | None:
+        if value is None:
+            return value
+        if value < 0:
+            raise ValueError(f"quality.{info.field_name}: must be >= 0")
+        return value
 
 
 class ReviewSettings(BaseModel):

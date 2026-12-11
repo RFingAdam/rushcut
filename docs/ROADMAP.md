@@ -38,7 +38,7 @@ Pure Python + ffmpeg (no VEGAS):
 - `score_hook` — opening-window motion, loudness rise, first-second speech, card/face, 0-1 score (#64)
 - `transcribe_media` / `analyze_transcript` — optional `faster-whisper`; word timestamps; 10 min chunks with overlap, drift check, and cache; optional speaker diarization (injected turns, stereo L/R, pyannote if installed); `attribute_speakers` for mic vs mix (#28); slice mode with source-absolute times
 - `probe_media` / `repair_media` — unfinalized MKV flags (`header_duration_missing`, `cues_missing`, estimated duration) and stream-copy remux (#29)
-- `rushcut check` / `check_output` — speech-boundary pad, turn-completeness, `must_include`, `required_features`, `source_preference` (local recording over platform VOD), `check_seams` / `snap_cuts`, speed-ramp speech guard
+- `rushcut check` / `check_output` — speech-boundary pad, turn-completeness, `must_include`, `required_features`, `source_preference` (local recording over platform VOD), `check_seams` / `snap_cuts`, speed-ramp speech guard, objective gate (duration, A/V offset, loudness, black/frozen, dead air, first speech, caption safe area, clipped audio, YouTube chapters), optional director score, `refine_until_pass` (#22)
 - `rushcut check --parity` / `check_parity` — layout SSIM/MAD vs an approved cut (#51)
 - `stitch_session` / `detect_region_presence` / `check_loop` / `check_media`
 - `edit_profile.yaml` safeguard fields (`schema: rushcut.profile/v1`) — full schema remains #17
