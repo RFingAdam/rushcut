@@ -19,6 +19,10 @@ from .features import check_required_features
 from .loop import check_loop, check_loop_audio, check_loop_video
 from .media import check_media
 from .objective import (
+    DEFAULT_BLACK_FROZEN_S,
+    DEFAULT_LU_TOLERANCE,
+    DEFAULT_LUFS,
+    DEFAULT_TRUE_PEAK,
     check_av_offset,
     check_black_frozen,
     check_clipped_audio,
@@ -120,23 +124,26 @@ def _edit_from_target(target: str | None, edit: Any) -> dict[str, Any] | None:
 
 
 def _apply_gate(check: dict[str, Any], gate: str) -> dict[str, Any]:
-    """Translate per-check pass into failure vs warning using the gate mode."""
+    """Translate per-check pass into failure vs warning using the gate mode.
+
+    ``pass`` stays the metric result. Warn/off change severity so the gate
+    does not fail, while report.json still shows the check failed.
+    """
     out = dict(check)
     mode = str(check.get("mode") or "fail").lower()
     skipped = bool(check.get("skipped"))
     passed = bool(check.get("pass"))
+    out["metric_pass"] = passed
     out["severity"] = "info"
     if skipped or passed:
         return out
     if gate == "off" or mode == "off":
-        out["pass"] = True
         out["severity"] = "info"
+        out["skipped"] = True
         out["note"] = (out.get("note") or "") + (" " if out.get("note") else "") + "gate=off"
         return out
     if gate == "warn" or mode == "warn":
         out["severity"] = "warning"
-        # warn-mode checks do not fail the gate
-        out["pass"] = True
         out["warned"] = True
         return out
     out["severity"] = "error"
@@ -531,35 +538,36 @@ def run_checks(
                 media_check["pass"] = False
             checks.append(_apply_gate(media_check, gate))
 
-        if profile_obj is not None:
-            raw_av = check_av_offset(media_path, verify=verify, mode="fail")
-            checks.append(_apply_gate(raw_av, gate))
-            length_s = profile_obj.quality.length_s
-            raw_dur = check_duration(
-                media_path,
-                length_s=length_s,
-                mode="fail" if length_s is not None else "off",
-            )
-            if not raw_dur.get("skipped"):
-                checks.append(_apply_gate(raw_dur, gate))
-            black_limit = profile_obj.quality.black_frozen_s
-            raw_black = check_black_frozen(
-                media_path, max_stretch_s=float(black_limit), mode="fail"
-            )
-            checks.append(_apply_gate(raw_black, gate))
-            loud_settings = profile_obj.quality.loudness
-            loud_measured = measure_loudness(media_path)
-            raw_loud = check_loudness(
-                media_path,
-                target_lufs=float(loud_settings.target_lufs),
-                tolerance_lu=float(loud_settings.tolerance_lu),
-                true_peak_limit=float(loud_settings.true_peak_limit),
-                measured=loud_measured,
-                mode=loudness_mode,
-            )
-            checks.append(_apply_gate(raw_loud, gate))
-            raw_clip = check_clipped_audio(media_path, measured=loud_measured, mode="fail")
-            checks.append(_apply_gate(raw_clip, gate))
+        raw_av = check_av_offset(media_path, verify=verify, mode="fail")
+        checks.append(_apply_gate(raw_av, gate))
+        length_s = profile_obj.quality.length_s if profile_obj else None
+        raw_dur = check_duration(
+            media_path,
+            length_s=length_s,
+            mode="fail" if length_s is not None else "off",
+        )
+        if not raw_dur.get("skipped"):
+            checks.append(_apply_gate(raw_dur, gate))
+        black_limit = (
+            profile_obj.quality.black_frozen_s if profile_obj else DEFAULT_BLACK_FROZEN_S
+        )
+        raw_black = check_black_frozen(
+            media_path, max_stretch_s=float(black_limit), mode="fail"
+        )
+        checks.append(_apply_gate(raw_black, gate))
+        loud_settings = profile_obj.quality.loudness if profile_obj else None
+        loud_measured = measure_loudness(media_path)
+        raw_loud = check_loudness(
+            media_path,
+            target_lufs=float(loud_settings.target_lufs) if loud_settings else DEFAULT_LUFS,
+            tolerance_lu=float(loud_settings.tolerance_lu) if loud_settings else DEFAULT_LU_TOLERANCE,
+            true_peak_limit=float(loud_settings.true_peak_limit) if loud_settings else DEFAULT_TRUE_PEAK,
+            measured=loud_measured,
+            mode=loudness_mode,
+        )
+        checks.append(_apply_gate(raw_loud, gate))
+        raw_clip = check_clipped_audio(media_path, measured=loud_measured, mode="fail")
+        checks.append(_apply_gate(raw_clip, gate))
 
     chapter_doc = chapters
     if chapter_doc is None and isinstance(edit_doc, dict):
@@ -638,7 +646,14 @@ def run_checks(
         )
         checks.append(_apply_gate(raw_dir, gate))
 
-    failures = [c for c in checks if not c.get("pass") and c.get("severity") == "error"]
+    failures = [
+        c
+        for c in checks
+        if not c.get("pass")
+        and not c.get("skipped")
+        and not c.get("warned")
+        and c.get("severity") == "error"
+    ]
     warnings = [c for c in checks if c.get("warned") or c.get("severity") == "warning"]
     passed = not failures
     ok = passed if gate != "off" else True
@@ -772,6 +787,9 @@ def write_report(result: dict[str, Any], dest: str | os.PathLike[str] | None = N
                 "limit": check.get("limit"),
                 "at_s": check.get("at_s"),
                 "detail": check.get("detail") or check.get("reason"),
+                "warned": bool(check.get("warned")),
+                "skipped": bool(check.get("skipped")),
+                "severity": check.get("severity"),
             }
         )
     payload = {
@@ -783,7 +801,10 @@ def write_report(result: dict[str, Any], dest: str | os.PathLike[str] | None = N
         "version": result.get("version"),
         "director": result.get("director"),
         "checks": checks,
-        "failures": [c["id"] for c in checks if not c.get("pass")],
+        "failures": [
+            c.get("id") if isinstance(c, dict) else c for c in (result.get("failures") or [])
+        ]
+        or [c["id"] for c in checks if not c.get("pass") and not c.get("warned") and not c.get("skipped")],
         "feedback": result.get("feedback") or feedback_from_result(result),
     }
     path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
@@ -808,7 +829,7 @@ def format_report(result: dict[str, Any]) -> str:
         lines.append(f"  error: {result['error']}")
     for check in result.get("checks") or []:
         cid = check.get("id")
-        if check.get("skipped") and check.get("pass"):
+        if check.get("skipped"):
             mark = "skip"
         elif check.get("warned"):
             mark = "warn"

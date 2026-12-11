@@ -225,7 +225,8 @@ next to the target (every check, director score and reason, pass/fail, version).
 
 Pass means every objective check passes, and when a director scores the cut,
 `score >= quality.min_score`. Objective checks (thresholds from the profile):
-duration within `quality.length_s`, A/V offset under one frame, integrated
+duration within `quality.length_s`, A/V offset under one video frame (or one
+AAC encoder delay, 1024 samples, when that is larger), integrated
 loudness within ±1 LU of target and true peak at the limit, no black/frozen
 stretch over `quality.black_frozen_s`, no dead air over
 `quality.pacing.max_dead_air_s`, first speech within

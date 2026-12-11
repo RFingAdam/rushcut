@@ -164,20 +164,21 @@ def test_loudness_minus_30_fails_target_passes(tmp_path, ffmpeg_bin):
             "-f",
             "lavfi",
             "-i",
-            "sine=frequency=440:sample_rate=48000:duration=3,volume=3",
+            "sine=frequency=440:sample_rate=48000:duration=3,volume=2.5",
             "-c:a",
             "pcm_s16le",
             str(loud),
         ],
     )
     fail = check_loudness(str(quiet), target_lufs=-14.0, tolerance_lu=1.0, true_peak_limit=-1.0)
-    ok = check_loudness(str(loud), target_lufs=-14.0, tolerance_lu=12.0, true_peak_limit=0.0)
+    ok = check_loudness(str(loud), target_lufs=-14.0, tolerance_lu=1.0, true_peak_limit=0.0)
     _shape(fail)
     _shape(ok)
     assert fail["id"] == "loudness"
     assert fail["pass"] is False
     assert fail["value"] <= -20
     assert ok["pass"] is True
+    assert abs(float(ok["value"]) - (-14.0)) <= 1.0
 
 
 def test_black_stretch_2s_fails_motion_passes(tmp_path, ffmpeg_bin):
@@ -234,6 +235,60 @@ def test_black_stretch_2s_fails_motion_passes(tmp_path, ffmpeg_bin):
     assert fail["id"] == "black_frozen"
     assert fail["pass"] is False
     assert fail["value"] >= 1.5
+    assert fail.get("at_s") is not None
+    assert ok["pass"] is True
+
+
+def test_freeze_insert_fails_still_and_motion_pass(tmp_path, ffmpeg_bin):
+    frozen = tmp_path / "freeze_eof.mp4"
+    _ff(
+        ffmpeg_bin,
+        [
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=s=160x90:r=24:d=0.6",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=red:s=160x90:r=24:d=1.5",
+            "-filter_complex",
+            "[0:v][1:v]concat=n=2:v=1:a=0[v]",
+            "-map",
+            "[v]",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "ultrafast",
+            str(frozen),
+        ],
+    )
+    still = tmp_path / "still.mp4"
+    _ff(
+        ffmpeg_bin,
+        [
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=red:s=160x90:r=24:d=1.2",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "ultrafast",
+            str(still),
+        ],
+    )
+    fail = check_black_frozen(str(frozen), max_stretch_s=0.5)
+    ok = check_black_frozen(str(still), max_stretch_s=0.5)
+    _shape(fail)
+    _shape(ok)
+    assert fail["id"] == "black_frozen"
+    assert fail["pass"] is False
+    assert fail["value"] >= 0.5
     assert fail.get("at_s") is not None
     assert ok["pass"] is True
 
@@ -472,6 +527,14 @@ def test_gate_modes_warn_and_off(tmp_path):
     )
     assert warn["ok"] is True
     assert warn["gate"] == "warn"
+    dead = next(c for c in warn["checks"] if c["id"] == "dead_air")
+    assert dead["pass"] is False
+    assert dead["warned"] is True
+    report_path = write_report(warn, tmp_path / "warn-report.json")
+    payload = json.loads(Path(report_path).read_text(encoding="utf-8"))
+    reported = next(c for c in payload["checks"] if c["id"] == "dead_air")
+    assert reported["pass"] is False
+    assert reported["warned"] is True
     off = run_checks(
         transcript={"words": words},
         cuts=[{"start_seconds": 0.0, "end_seconds": 4.0}],
@@ -499,7 +562,7 @@ def test_feedback_lists_failing_ids_and_values():
     assert fb["director"]["score"] == 6
 
 
-def test_refine_until_pass_keeps_best_and_stops_without_gain():
+def test_refine_until_pass_keeps_best_and_stops_without_gain(tmp_path):
     states = [
         {"fail": 3, "score": 5},
         {"fail": 1, "score": 7},
@@ -538,11 +601,13 @@ def test_refine_until_pass_keeps_best_and_stops_without_gain():
             },
         }
 
-    result = refine_until_pass(produce, max_passes=4, min_score=8)
+    result = refine_until_pass(produce, max_passes=4, min_score=8, dest=tmp_path)
     assert result["stop_reason"] == "no_improvement"
     assert result["best"]["version"] == "v1"
     assert result["attempts"] == 3
     assert [c["id"] for c in result["feedback"]["checks"]]
+    best_report = json.loads((tmp_path / "report.json").read_text(encoding="utf-8"))
+    assert best_report["version"] == "v1"
 
 
 def test_refine_until_pass_stops_on_pass():
@@ -580,6 +645,14 @@ def test_run_checks_profile_wires_objective_media_checks(tmp_path, ffmpeg_bin):
     ids = {c["id"] for c in result["checks"]}
     assert {"av_offset", "black_frozen", "clipped_audio", "duration"} <= ids
     assert result["ok"] is True
+    plain = run_checks(target=str(clip), mode="warn")
+    plain_ids = {c["id"] for c in plain["checks"]}
+    assert {"av_offset", "black_frozen", "clipped_audio", "loudness"} <= plain_ids
+    assert "duration" not in plain_ids
+    loud = next(c for c in plain["checks"] if c["id"] == "loudness")
+    assert loud["pass"] is False
+    assert loud["warned"] is True
+    assert plain["ok"] is True
 
 
 def test_cli_check_and_check_output_mcp(tmp_path):

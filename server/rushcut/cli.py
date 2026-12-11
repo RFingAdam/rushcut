@@ -171,6 +171,11 @@ def _build_parser() -> argparse.ArgumentParser:
         help="JSON chapter list [{t_sec, title}] or a chapters.txt file",
     )
     check.add_argument(
+        "--captions",
+        default=None,
+        help="ASS/SRT captions to check against the platform safe area",
+    )
+    check.add_argument(
         "--json",
         nargs="?",
         const=True,
@@ -462,6 +467,7 @@ def _cmd_check(args: argparse.Namespace) -> int:
             director_reason=getattr(args, "director_reason", None),
             version=getattr(args, "version", None),
             chapters=getattr(args, "chapters", None),
+            captions=getattr(args, "captions", None),
         )
     except (OSError, ValueError, json.JSONDecodeError) as exc:
         print(f"rushcut check: error: {exc}", file=sys.stderr)

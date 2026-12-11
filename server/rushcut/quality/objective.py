@@ -17,6 +17,9 @@ DEFAULT_LU_TOLERANCE = 1.0
 DEFAULT_TRUE_PEAK = -1.5
 DEFAULT_BLACK_FROZEN_S = 0.5
 CLIP_TRUE_PEAK = 0.0
+# AAC-LC encoder delay is one 1024-sample frame. At 48 kHz that is ~21.3 ms,
+# which can exceed one video frame at 60 fps even when A/V is in sync.
+AAC_PRIMING_MS = 1024.0 * 1000.0 / 48000.0
 
 _BLACK_RE = re.compile(
     r"black_start:\s*([0-9.]+)\s+black_end:\s*([0-9.]+)\s+black_duration:\s*([0-9.]+)"
@@ -106,19 +109,21 @@ def check_av_offset(
     offset = checked.get("av_offset_ms")
     fps = float(probe.get("fps") or 30.0) or 30.0
     frame_ms = 1000.0 / fps
+    limit_ms = max(frame_ms, AAC_PRIMING_MS)
     if offset is None:
         if not probe.get("has_audio") or not probe.get("has_video"):
-            return _skip("av_offset", limit=round(frame_ms, 3), mode=mode, note="need audio and video")
-        return _missing("av_offset", limit=round(frame_ms, 3), mode=mode, error="av_offset_ms missing")
+            return _skip("av_offset", limit=round(limit_ms, 3), mode=mode, note="need audio and video")
+        return _missing("av_offset", limit=round(limit_ms, 3), mode=mode, error="av_offset_ms missing")
     value = round(float(offset), 3)
-    passed = abs(value) < frame_ms
+    passed = abs(value) < limit_ms
     return check_record(
         "av_offset",
         passed=passed,
         value=value,
-        limit=round(frame_ms, 3),
+        limit=round(limit_ms, 3),
         mode=mode,
-        detail=None if passed else f"A/V offset {value:.1f} ms >= {frame_ms:.1f} ms (1 frame)",
+        frame_ms=round(frame_ms, 3),
+        detail=None if passed else f"A/V offset {value:.1f} ms >= {limit_ms:.1f} ms (1 frame or AAC priming)",
         path=os.path.abspath(path),
     )
 
@@ -183,11 +188,16 @@ def _parse_black(text: str) -> list[dict[str, float]]:
 
 
 def _parse_freeze(text: str, duration: float) -> list[dict[str, float]]:
+    """Parse freezedetect log lines.
+
+    ffmpeg often emits only ``freeze_start`` when a freeze runs to EOF, so
+    unmatched starts are closed against ``duration``.
+    """
     starts = [float(m.group(1)) for m in _FREEZE_START_RE.finditer(text)]
     ends = [float(m.group(1)) for m in _FREEZE_END_RE.finditer(text)]
     durs = [float(m.group(1)) for m in _FREEZE_DUR_RE.finditer(text)]
     rows: list[dict[str, float]] = []
-    n = max(len(starts), len(durs))
+    n = max(len(starts), len(durs), len(ends))
     for i in range(n):
         start = starts[i] if i < len(starts) else 0.0
         if i < len(durs):
@@ -195,9 +205,10 @@ def _parse_freeze(text: str, duration: float) -> list[dict[str, float]]:
             end = ends[i] if i < len(ends) else start + seconds
         elif i < len(ends):
             end = ends[i]
-            seconds = end - start
+            seconds = max(0.0, end - start)
         else:
-            continue
+            end = float(duration)
+            seconds = max(0.0, end - start)
         rows.append({"start_s": start, "end_s": end, "seconds": seconds})
     return rows
 
@@ -249,11 +260,14 @@ def check_black_frozen(
         return _missing("black_frozen", limit=float(max_stretch_s), mode=mode, error=str(exc))
     blacks = _parse_black(black_text)
     freezes = _parse_freeze(freeze_text, duration)
-    # Whole-file still: not an inserted freeze.
+    # Whole-file still (freeze from the first frames covering the clip): not an insert.
     freezes = [
         row
         for row in freezes
-        if row["seconds"] < max(0.0, duration - 0.05)
+        if not (
+            row["start_s"] <= 0.1
+            and row["seconds"] >= max(0.0, duration - 0.1)
+        )
     ]
     stretches = [{"kind": "black", **row} for row in blacks] + [
         {"kind": "frozen", **row} for row in freezes
