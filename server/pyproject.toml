@@ -40,6 +40,9 @@ cutrelay-mcp = "rushcut:main"
 nle-mcp = "rushcut:main"
 vegas-director-mcp = "rushcut:main"
 
+[project.entry-points."rushcut.directors"]
+basic = "rushcut.directors.basic:BasicDirector"
+
 [project.optional-dependencies]
 windows = ["pywin32>=306"]
 whisper = ["faster-whisper>=1.0.3"]
@@ -79,3 +82,4 @@ include = ["rushcut*", "cutrelay*", "nle_mcp*", "vegas_director_mcp*"]
 "rushcut.formats" = ["*.json"]
 "rushcut.edit" = ["schema.json", "fonts/*"]
 "rushcut.director" = ["*.json"]
+"rushcut.prompts" = ["*.md"]

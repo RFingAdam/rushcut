@@ -615,6 +615,9 @@ your MCP client config.
 | `RUSHCUT_OUTPUT_ROOTS` | unset (unrestricted, one warning) | Allowed output directories. `;`-separated or a JSON list. Every `output_path` / `output_dir` is resolved (including `..`, symlinks/junctions, UNC) and refused with `{ok:false, error:"output outside allowed roots"}` when it falls outside. |
 | `RUSHCUT_WORK_ROOTS` | first output root | Scratch / temp directories. Defaults to the first output root instead of `%TEMP%`. |
 | `RUSHCUT_PROFILE` | unset | Path to `edit_profile.yaml`. Its `output_roots` / `work_roots` apply when the env vars are unset. |
+| `RUSHCUT_LLM_BASE_URL` | `https://api.openai.com/v1` | OpenAI-compatible API root for the basic director. Used only when `director.model` is set. |
+| `RUSHCUT_LLM_MODEL` | unset | Model id for the basic director LLM path. |
+| `RUSHCUT_LLM_API_KEY` | unset | Bearer token for the basic director LLM path. Never put keys in `edit_profile.yaml`. |
 
 ## Security
 

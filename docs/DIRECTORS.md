@@ -118,5 +118,32 @@ The echo director above is run through this kit in CI.
 
 ## Default director
 
-The built-in `basic` director (heuristics + optional BYO LLM) is a separate
-issue. This tree only defines the plug-in surface.
+`basic` (`server/rushcut/directors/basic.py`, entry point `basic`) is the
+built-in director. It plans with public heuristics and, when
+`director.model` is set, can call an OpenAI-compatible chat API. Keys and
+the model name come from the environment only:
+
+| Variable | Purpose |
+|---|---|
+| `RUSHCUT_LLM_BASE_URL` | API root (default `https://api.openai.com/v1`) |
+| `RUSHCUT_LLM_MODEL` | Model id sent to `/chat/completions` |
+| `RUSHCUT_LLM_API_KEY` | Bearer token |
+
+With no key or model, `basic` stays offline and uses heuristics:
+
+- **Long-form:** drop gaps over `quality.pacing.max_dead_air_s`, optionally
+  cut filler words (`director.options.cut_fillers`), snap to scene
+  boundaries, and attach YouTube chapters when the cut is long enough.
+- **Shorts:** score windows by loudness peak + speech density + scene
+  change, snap to sentence boundaries, pick top-N with no overlap, respect
+  `length_s`.
+
+Prompt templates ship as package data (`rushcut.prompts.basic_plan.md` and
+`basic_refine.md`). Variables (`{{intent}}`, `{{transcript}}`,
+`{{analysis}}`, `{{profile}}`, `{{mode}}`, `{{length_s}}`, `{{count}}`,
+`{{seed}}`, `{{source}}`, `{{duration_seconds}}`, plus `{{edit}}` /
+`{{feedback}}` on refine) are documented in those files.
+`director.options.prompt_file` overrides them (a markdown file, a
+directory, or `{plan, refine}` paths). Invalid LLM JSON is retried once,
+then the heuristic plan is used and `x-basic` records the fallback.
+`score()` is a 0-10 heuristic from the objective quality gate only.
