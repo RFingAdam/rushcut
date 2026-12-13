@@ -669,9 +669,10 @@ render with presets, ffprobe verification and sidecars; VEGAS dual-mode host
   listener to match the client transport.
 - More live NLE adapters (survey and candidates in
   [docs/EDITORS.md](docs/EDITORS.md)).
-- Full `rushcut run` pipeline, complete edit-profile schema, and the rest of
-  the quality gate (#17, #20, #22). Speech-boundary / required-features /
-  source-preference checks are already in `rushcut check`.
+- Full `rushcut run` pipeline and the rest of the quality gate (#20, #22).
+  Speech-boundary / required-features / source-preference checks are already
+  in `rushcut check`. Directors plug in over the interface in
+  [docs/DIRECTORS.md](docs/DIRECTORS.md) (`rushcut directors`).
 
 Full history and non-goals: [docs/ROADMAP.md](docs/ROADMAP.md).
 
@@ -696,7 +697,7 @@ If you change a host method or MCP tool, update
 
 | Path | What |
 |---|---|
-| `server/rushcut/` | FastMCP server, tool facade, backends, analysis, profile, quality, render helpers |
+| `server/rushcut/` | FastMCP server, tool facade, backends, analysis, profile, quality, director plug-in, render helpers |
 | `server/vegas_director_mcp/` and the other legacy alias packages | Deprecated aliases for `rushcut` (one release; see [docs/MIGRATION.md](docs/MIGRATION.md)) |
 | `host/` | VEGAS C# host (`VegasDirectorHost.cs`), Application Extension wrapper, `build.ps1` |
 | `scripts/register_claude.py` | Write a Claude Desktop entry for this checkout (Windows) |

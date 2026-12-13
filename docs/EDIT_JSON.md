@@ -39,8 +39,17 @@ pass (or builds the same events on VEGAS / Resolve). The CLI is
 | `segments[].audio_source` / `audio_offset` | J/L cut: take audio from another file, or another time in the same file |
 | `segments[].effects` | `zoom`, `speed_ramp`, `lens_zoom`, `compose_layout`, `blur_regions`, `overlay` |
 | `effects` | global effects after concat |
+| `version` | director edit version; `refine` returns a new value |
+| `x-<vendor>` | opaque extensions; round-tripped, ignored by the renderer |
 
 Times on effects are seconds from the start of that trimmed segment.
+
+## Vendor extensions (`x-*`)
+
+Keys named `x-<vendor>` (document or segment) are opaque to Rushcut. Validation
+and `apply_timeline` keep them, the v2 sidecar stores them under `timeline`,
+and the renderer never reads them. Directors use this for private ranking,
+job ids, and similar. See [DIRECTORS.md](DIRECTORS.md).
 
 ## Frame-rate conform
 
