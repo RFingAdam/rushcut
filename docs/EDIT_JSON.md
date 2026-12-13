@@ -58,6 +58,9 @@ path back into `apply_timeline` to re-render it; a v2 sidecar renders from
 `timeline`, an older one from its top-level keys.
 `write_edit_sidecar(output, timeline=edit)` and
 `render_with_preset(..., timeline=edit)` store the same shape.
+`export_timeline(path, fmt='xmeml', timeline=sidecar_or_edit)` writes the
+same document as FCP7 XML (or OTIO / FCPXML / MLT / chapters) for a
+manual pass in Premiere, Resolve, or Shotcut.
 
 ## VEGAS / Resolve
 

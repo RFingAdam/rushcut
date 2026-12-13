@@ -163,14 +163,14 @@ A ready-made agent skill that explains the typical tool flow lives in
 
 ## Tool catalog
 
-107 tools, generated from the server's registered tool list. Tool names are
+108 tools, generated from the server's registered tool list. Tool names are
 stable across backends; unsupported calls return `{"ok": false, ...}` with a
 reason instead of raising.
 
 | Category | Tools |
 |---|---|
 | Backend and session (6) | `list_editors`, `editor_info`, `editor_capabilities`, `ping`, `host_info`, `ensure_host` |
-| Project (6) | `new_project`, `open_project`, `save_project`, `get_project_state`, `get_selected_events`, `set_project_video` |
+| Project (7) | `new_project`, `open_project`, `save_project`, `export_timeline`, `get_project_state`, `get_selected_events`, `set_project_video` |
 | Media pool (4) | `import_media`, `list_media`, `replace_media`, `set_media_alpha` |
 | Tracks (5) | `add_track`, `set_track_props`, `set_track_composite_level`, `clear_track_events`, `clear_envelope` |
 | Clips / events (11) | `place_media`, `add_video_event`, `add_audio_event`, `add_title`, `trim_event`, `move_event`, `delete_event`, `set_event_fades`, `set_event_opacity`, `set_event_gain`, `set_motion_keyframes` |

@@ -42,7 +42,10 @@ edits.
    - `loop_fades` only for an explicit fade-to-black sting — never on a looping Short (`check_loop` fails a forced fade)
    - `generate_captions` (chunking, mask, `active_word`) then `burn_captions`, or `add_title`
    - `audio_cleanup` for hum / tonal whine; `master_audio` before delivery
-5. `render_with_preset` (`1080p`, `vertical`, `4k`, optional `master=true`) or `render_start`.
+5. `render_with_preset` (`1080p`, `vertical`, `4k`, `vertical_30` / `hd_30` / `hd_60` / `uhd`, optional `master=true`) or `render_start`.
+   For a manual pass in Premiere / Resolve / VEGAS, `export_timeline(path, fmt='xmeml')`
+   (or `otio` / `fcpxml` / `mlt` / `chapters.txt`). Markers survive as each
+   format's native marker element.
    Encodes write `<name>.partial.mp4` and rename only after a full-decode
    QA. Honor `RUSHCUT_OUTPUT_ROOTS` / profile `output_roots` — never
    render to `C:` when a D: edit root is configured.

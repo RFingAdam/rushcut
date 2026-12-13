@@ -5,6 +5,9 @@ import os
 import time
 from typing import Any
 
+from .backends import get_backend
+from .backends.otio import otio_from_edit, otio_from_project_state, resolve_export_target
+from .edit.schema import EditError
 from .output_policy import check_output_path
 from .render.atomic import final_path_from_partial, partial_path, promote_partial
 from .session import get_session
@@ -109,6 +112,56 @@ def save_project(path: str | None = None) -> dict:
     if path:
         params["path"] = path
     return _call("project.save", params)
+
+
+def export_timeline(
+    path: str,
+    fmt: str | None = None,
+    timeline: dict[str, Any] | str | None = None,
+) -> dict:
+    """Write the current timeline (or an edit.json) as OTIO / FCPXML / MLT / xmeml / chapters.
+
+    ``fmt='xmeml'`` is Final Cut Pro 7 XML. When *timeline* is omitted, the
+    ffmpeg and otio backends export their in-memory project; VEGAS and Resolve
+    are snapshotted from ``project.get_state``.
+    """
+    target = resolve_export_target(path, fmt)
+    if not target.get("ok"):
+        return target
+    dest = str(target["path"])
+    refused = check_output_path(dest)
+    if refused:
+        return refused
+
+    if timeline is not None:
+        try:
+            store = otio_from_edit(timeline)
+        except EditError as exc:
+            return {"ok": False, "error": str(exc), "field": exc.field}
+        result = store.call("project.save", {"path": dest})
+        if isinstance(result, dict):
+            result = dict(result)
+            result["format"] = target["format"]
+        return result
+
+    backend = get_backend()
+    name = getattr(backend, "name", None)
+    if name in {"ffmpeg", "otio"}:
+        return save_project(dest)
+
+    state = get_project_state()
+    if not state.get("ok"):
+        return state
+    listed = list_markers()
+    markers = listed.get("markers") if listed.get("ok") else []
+    store = otio_from_project_state(state, markers)
+    result = store.call("project.save", {"path": dest})
+    if isinstance(result, dict):
+        result = dict(result)
+        result.setdefault("editor", name)
+        result["format"] = target["format"]
+        result["source"] = "project_state"
+    return result
 
 
 def add_track(type: str = "video", name: str = "", index: int | None = None) -> dict:
