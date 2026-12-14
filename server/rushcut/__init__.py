@@ -67,6 +67,20 @@ def save_project(path: str | None = None) -> dict:
 
 
 @mcp.tool()
+def export_timeline(
+    path: str,
+    fmt: str | None = None,
+    timeline: dict[str, Any] | str | None = None,
+) -> dict:
+    """Export the current timeline (or an edit.json) as OTIO, FCPXML, MLT, FCP7 xmeml, or chapters.
+
+    fmt='xmeml' writes Final Cut Pro 7 XML for Premiere / Resolve / older NLEs.
+    Markers become each format's native marker element, plus .chapters.txt / .chapters.srt.
+    """
+    return tools.export_timeline(path, fmt=fmt, timeline=timeline)
+
+
+@mcp.tool()
 def add_track(type: str = "video", name: str = "", index: int | None = None) -> dict:
     """Add a video or audio track. type is 'video' or 'audio'."""
     return tools.add_track(type=type, name=name, index=index)

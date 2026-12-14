@@ -15,6 +15,7 @@ writes run inside an `UndoBlock` on the UI thread; `project.new` /
 | Project | `project.get_state` | ✅ (includes `media_path`, `media_name`, `take_offset_seconds`, `take_length_seconds`) |
 | Project | `project.get_selected_events` | ✅ |
 | Project | `project.save` | ✅ |
+| Project | `export_timeline` | ✅ (Python/MCP; not host RPC. `fmt=xmeml\|otio\|fcpxml\|mlt\|chapters.txt\|chapters.srt`. Writes the current timeline, or `timeline=` an edit.json / sidecar. VEGAS/Resolve are snapshotted from `project.get_state`. Markers land in each format's native element.) |
 | Project | `project.new`, `project.open` | ✅ (`save_current_to` or `discard_unsaved`; host-tracked dirty + `project_id` when content was not created by rushcut this session) |
 | Tracks | `track.add` | ✅ (optional `index`) |
 | Tracks | `track.set_composite_level` | ✅ (`VideoTrack.CompositeLevel`) |
@@ -81,7 +82,7 @@ above is unchanged.
 - **FFmpeg** — [docs/FFMPEG.md](FFMPEG.md) (headless render).
 - **Resolve Studio 21.1+** — [docs/RESOLVE.md](RESOLVE.md) (mapping table,
   Studio vs free). Free Resolve has no Scripting API since 21.1.
-- **OTIO / FCPXML / MLT** — in-memory import/export; see [docs/EDITORS.md](EDITORS.md).
+- **OTIO / FCPXML / MLT / xmeml** — in-memory import/export; see [docs/EDITORS.md](EDITORS.md). `export_timeline(path, fmt='xmeml')` is the Premiere/legacy-NLE handoff.
 
 ## Sample: `media.replace`
 
