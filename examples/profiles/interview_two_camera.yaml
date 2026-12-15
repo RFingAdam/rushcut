@@ -1,0 +1,45 @@
+# Interview, two camera — host/guest mics, A/B picture, keep both sides of a turn.
+# Validate: rushcut profile validate examples/profiles/interview_two_camera.yaml
+schema: rushcut.profile/v1
+id: interview_two_camera
+label: Interview two-camera
+intent: "Cut on answers. Never drop a reply that starts within 2.5 s."
+outputs:
+  - {kind: longform, aspect: "16:9", count: 1, length_s: {target: 900, min: 300, max: 2400}}
+director: {provider: basic, model: null, options: {}}
+required_features:
+  - captions
+  - loudness_normalize
+source_preference:
+  order: [local_recording, platform_vod]
+  on_mismatch: fail
+sources:
+  - {path: cam_a.mp4, kind: local_recording}
+  - {path: cam_b.mp4, kind: local_recording}
+audio:
+  tracks:
+    - {role: host, audio_index: 0}
+    - {role: guest, audio_index: 1}
+layout:
+  kind: split
+captions: {style: default}
+screen:                    # read_screen_regions / match_template
+  regions:
+    - {name: lower_third, rect: [0.05, 0.82, 0.4, 0.12]}
+  templates: []
+transcript:
+  chunk_seconds: 600
+  overlap_seconds: 30
+  drift_threshold_s: 0.25
+  model: auto
+quality:
+  gate: strict
+  min_score: 8.0
+  max_refine_passes: 3
+  black_frozen_s: 0.5
+  speech_boundary: {pad_seconds: 0.16, mode: fail}
+  turn_completeness: {reply_window_seconds: 2.5, mode: fail}
+  seams: {window_ms: 300, voiced_threshold_db: -32, mode: warn}
+  pacing: {max_dead_air_s: 6.0, hook_within_s: 10.0, mode: warn}
+  loudness: {target_lufs: -16, tolerance_lu: 1.0, true_peak_limit: -1.5, mode: fail}
+exports: [mp4, edit_json, srt, chapters]

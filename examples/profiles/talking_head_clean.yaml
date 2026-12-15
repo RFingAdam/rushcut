@@ -1,0 +1,39 @@
+# Talking-head clean — snap cuts to silence, keep replies, master the mic.
+# Validate: rushcut profile validate examples/profiles/talking_head_clean.yaml
+schema: rushcut.profile/v1
+id: talking_head_clean
+label: Talking head clean
+intent: "Tighten breaths. Do not cut inside a word. Keep the other person's reply."
+outputs:
+  - {kind: longform, aspect: "16:9", count: 1, length_s: {target: 600, min: 120, max: 1800}}
+director: {provider: basic, model: null, options: {}}
+required_features:
+  - captions
+  - loudness_normalize
+source_preference:
+  order: [local_recording, platform_vod]
+  on_mismatch: fail
+captions: {style: default}
+audio:                     # mix / master / cleanup (#11–#13)
+  tracks:
+    - {role: mic, audio_index: 0}
+lexicon:
+  initial_prompt: null
+  hotwords: []
+transcript:
+  chunk_seconds: 600
+  overlap_seconds: 30
+  drift_threshold_s: 0.25
+  model: auto
+quality:
+  gate: strict
+  min_score: 8.0
+  max_refine_passes: 3
+  black_frozen_s: 0.5
+  speech_boundary: {pad_seconds: 0.12, mode: fail}
+  turn_completeness: {reply_window_seconds: 2.5, mode: warn}
+  seams: {window_ms: 300, voiced_threshold_db: -32, fade_seconds: 0.04, mode: warn}
+  speed_ramps: {pad_seconds: 0.08, confidence_min: 0.0, mode: fail}
+  pacing: {max_dead_air_s: 4.0, hook_within_s: 8.0, mode: fail}
+  loudness: {target_lufs: -16, tolerance_lu: 1.0, true_peak_limit: -1.5, mode: fail}
+exports: [mp4, edit_json, srt]
