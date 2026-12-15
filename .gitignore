@@ -44,6 +44,16 @@ render_output/
 media/
 samples/local/
 
+# Track the sample generator; never commit the clips it writes.
+!examples/media/
+!examples/media/make_samples.py
+examples/media/*.mp4
+examples/media/*.mkv
+examples/media/*.mov
+examples/media/*.webm
+examples/media/*.wav
+examples/media/*.edit.json
+
 # --- OS / editor ---
 .DS_Store
 Thumbs.db

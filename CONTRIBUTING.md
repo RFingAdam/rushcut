@@ -36,7 +36,11 @@ Do not describe a GUI-less VEGAS — Pro 22 does not document one.
 If you change a host method or MCP tool, update
 [docs/API_COVERAGE.md](docs/API_COVERAGE.md) and
 [docs/PROTOCOL.md](docs/PROTOCOL.md) in the same PR. Do not describe
-planned work as implemented.
+planned work as implemented. Commands in
+[docs/PROFILES.md](docs/PROFILES.md), [docs/DIRECTORS.md](docs/DIRECTORS.md),
+[docs/PROMPTS.md](docs/PROMPTS.md), and the README automated-edits section
+must either exist on main or sit in a fence marked `Coming soon`.
+`server/tests/test_docs.py` walks those fences.
 
 ## Secrets
 

@@ -1,0 +1,41 @@
+# Gaming Shorts — vertical, looping, layout compositor for 16:9 gameplay.
+# Validate: rushcut profile validate examples/profiles/gaming_short.yaml
+schema: rushcut.profile/v1
+id: gaming_short
+label: Gaming Shorts
+intent: "Keep the loudest reactions. Cover-crop gameplay; inset the cam."
+outputs:
+  - {kind: short, aspect: "9:16", count: 2, length_s: {target: 28, min: 15, max: 30}}
+director: {provider: basic, model: null, options: {}}
+required_features:
+  - captions
+  - loudness_normalize
+source_preference:
+  order: [local_recording, platform_vod]
+  on_mismatch: fail
+layout:                    # compose_layout (#7) — stored until run applies it
+  kind: split
+  aspect: "9:16"
+motion:                    # zoom / speed_ramp / lens_zoom (#5, #6)
+  zoom: true
+  speed_ramps: true
+overlays: {}               # overlay / blur_regions (#8, #9)
+captions: {style: vertical}
+shorts:
+  max_seconds: 30.0
+  loop: true
+  ssim_min: 0.85
+  audio_jump_db: 6.0
+  max_edge_fade_seconds: 0.08
+quality:
+  gate: strict
+  min_score: 8.0
+  max_refine_passes: 2
+  length_s: 30
+  black_frozen_s: 0.5
+  speech_boundary: {pad_seconds: 0.12, mode: fail}
+  speed_ramps: {pad_seconds: 0.08, confidence_min: 0.0, mode: fail}
+  pacing: {max_dead_air_s: 2.0, hook_within_s: 2.0, mode: fail}
+  loudness: {target_lufs: -14, tolerance_lu: 1.0, true_peak_limit: -1.5, mode: fail}
+thumbnail: {}              # pick_frame / compose_thumbnail (#16)
+exports: [mp4, edit_json, srt]
