@@ -12,6 +12,23 @@ Call `list_editors` / `editor_info` / `editor_capabilities` if you are
 unsure what is connected. Call `ensure_host` before live VEGAS or Resolve
 edits.
 
+## Prefer `run_edit` / `refine_edit` (coming soon)
+
+When `run_edit` / `refine_edit` and `rushcut run` / `rushcut refine` ship
+(issue #20, after the default director #19), **prefer those** over
+assembling a cut from single tools. Pass the inputs, a profile id or path,
+and optional director / editor. Read the run dir they return (`edit.vN.json`,
+`out/`, `report.json`). Call `refine_edit` with the run dir and a prompt
+instead of re-planning from scratch.
+
+Until those tools exist, fall back to the typical flow below: probe,
+decide in/out yourself, `apply_timeline` or file-level ops, render, then
+`check_output`. Do not call `run_edit` today — it is not registered.
+
+Gallery profiles: `examples/profiles/`. Field reference: `docs/PROFILES.md`.
+Director plug-in (`rushcut directors`): `docs/DIRECTORS.md`. Prompt
+templates (coming with #19): `docs/PROMPTS.md`.
+
 ## Typical flow
 
 1. `probe_media` on the source. Split recordings: `stitch_session` groups
@@ -42,7 +59,10 @@ edits.
    - `loop_fades` only for an explicit fade-to-black sting — never on a looping Short (`check_loop` fails a forced fade)
    - `generate_captions` (chunking, mask, `active_word`) then `burn_captions`, or `add_title`
    - `audio_cleanup` for hum / tonal whine; `master_audio` before delivery
-5. `render_with_preset` (`1080p`, `vertical`, `4k`, optional `master=true`) or `render_start`.
+5. `render_with_preset` (`1080p`, `vertical`, `4k`, `vertical_30` / `hd_30` / `hd_60` / `uhd`, optional `master=true`) or `render_start`.
+   For a manual pass in Premiere / Resolve / VEGAS, `export_timeline(path, fmt='xmeml')`
+   (or `otio` / `fcpxml` / `mlt` / `chapters.txt`). Markers survive as each
+   format's native marker element.
    Encodes write `<name>.partial.mp4` and rename only after a full-decode
    QA. Honor `RUSHCUT_OUTPUT_ROOTS` / profile `output_roots` — never
    render to `C:` when a D: edit root is configured.

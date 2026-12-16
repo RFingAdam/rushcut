@@ -21,7 +21,12 @@ Same timeline tools as VEGAS and Resolve: `new_project`, `add_track`,
 `length_seconds=-1` probes the file and uses the remaining duration.
 
 `project.save` still writes `.otio` / `.fcpxml` / `.mlt` / `.xmeml` and
-`.chapters.txt` / `.chapters.srt` (plain timeline I/O, markers included). Rendering is a separate step.
+`.chapters.txt` / `.chapters.srt` (plain timeline I/O, markers included).
+`export_timeline(path, fmt='xmeml')` is the same writers with an explicit
+format (it will append the extension). Pass `timeline=` an edit.json or
+sidecar to export without building the in-memory project. Rendering is a
+separate step. Manual Premiere/Resolve import steps:
+[docs/EDITORS.md](EDITORS.md).
 
 File-level tools (no timeline required):
 

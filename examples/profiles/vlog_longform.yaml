@@ -1,0 +1,42 @@
+# Vlog long-form — narrated story with chapters and a start/end thumbnail.
+# Validate: rushcut profile validate examples/profiles/vlog_longform.yaml
+schema: rushcut.profile/v1
+id: vlog_longform
+label: Vlog long-form
+intent: "Keep the spine. Drop travel padding. Chapters on every section end."
+outputs:
+  - {kind: longform, aspect: "16:9", count: 1, length_s: {target: 720, min: 360, max: 1200}}
+director: {provider: basic, model: null, options: {}}
+required_features:
+  - captions
+  - loudness_normalize
+source_preference:
+  order: [local_recording, platform_vod]
+  on_mismatch: fail
+captions: {style: default}
+story:                     # list_story_formats / plan_story_edit
+  format: narrated_solo_story
+pacing:
+  max_dead_air_s: 8.0
+audio:
+  tracks:
+    - {role: mix, audio_index: 0}
+transcript:
+  chunk_seconds: 600
+  overlap_seconds: 30
+  drift_threshold_s: 0.25
+  model: auto
+quality:
+  gate: strict
+  min_score: 8.0
+  max_refine_passes: 3
+  length_s: 1200
+  black_frozen_s: 0.5
+  speech_boundary: {pad_seconds: 0.12, mode: fail}
+  turn_completeness: {reply_window_seconds: 2.5, mode: warn}
+  seams: {window_ms: 300, voiced_threshold_db: -32, mode: warn}
+  pacing: {max_dead_air_s: 8.0, hook_within_s: 15.0, mode: fail}
+  loudness: {target_lufs: -14, tolerance_lu: 1.0, true_peak_limit: -1.5, mode: fail}
+thumbnail:                 # pick_frame / compose_thumbnail / frame_check (#16)
+  layout: split
+exports: [mp4, edit_json, srt, chapters]   # export_timeline / delivery presets (#15)

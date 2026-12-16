@@ -23,7 +23,43 @@ from typing import Any
 from urllib.parse import quote
 from xml.dom import minidom
 
+from ..edit.schema import load_edit
 from .protocol import capability_sheet, fail, ok, refuse_discard, unsupported
+
+# Canonical interchange formats and the suffix `export_timeline` writes.
+EXPORT_FORMATS: dict[str, str] = {
+    "otio": ".otio",
+    "fcpxml": ".fcpxml",
+    "mlt": ".mlt",
+    "kdenlive": ".kdenlive",
+    "xmeml": ".xmeml",
+    "chapters.txt": ".chapters.txt",
+    "chapters.srt": ".chapters.srt",
+}
+_EXPORT_ALIASES = {
+    "otio": "otio",
+    "opentimelineio": "otio",
+    "fcpxml": "fcpxml",
+    "xml": "fcpxml",
+    "fcp": "fcpxml",
+    "mlt": "mlt",
+    "kdenlive": "kdenlive",
+    "xmeml": "xmeml",
+    "fcp7": "xmeml",
+    "fcp7xml": "xmeml",
+    "chapters.txt": "chapters.txt",
+    "chapters": "chapters.txt",
+    "chapters.srt": "chapters.srt",
+}
+_PATH_FORMAT = {
+    ".otio": "otio",
+    ".fcpxml": "fcpxml",
+    ".xml": "fcpxml",
+    ".mlt": "mlt",
+    ".kdenlive": "kdenlive",
+    ".xmeml": "xmeml",
+}
+
 
 _MUTATING_METHODS = {
     "track.add",
@@ -84,7 +120,8 @@ class OtioBackend:
             self.name,
             live=False,
             notes=(
-                "In-memory timeline. project.save writes .otio / .fcpxml / .mlt. "
+                "In-memory timeline. project.save / export_timeline write "
+                ".otio / .fcpxml / .mlt / .xmeml and chapter lists. "
                 "Free Resolve can import OTIO and FCPXML. No transport or render."
             ),
             transport_play=False,
@@ -310,7 +347,10 @@ class OtioBackend:
     def _save(self, p: dict[str, Any]) -> dict[str, Any]:
         path = p.get("path") or self.path
         if not path:
-            return fail("path is required (use .otio, .fcpxml, .mlt, or .kdenlive)", editor=self.name)
+            return fail(
+                "path is required (use .otio, .fcpxml, .mlt, .xmeml, .chapters.txt, or .chapters.srt)",
+                editor=self.name,
+            )
         ext = os.path.splitext(path)[1].lower()
         os.makedirs(os.path.dirname(os.path.abspath(path)) or ".", exist_ok=True)
         lower = path.lower()
@@ -546,6 +586,202 @@ class OtioBackend:
         else:
             self.markers = []
         return ok(count=len(self.markers))
+
+
+def format_from_path(path: str) -> str | None:
+    """Canonical export format inferred from *path*, or ``None``."""
+    lower = path.lower()
+    if lower.endswith(".chapters.txt"):
+        return "chapters.txt"
+    if lower.endswith(".chapters.srt"):
+        return "chapters.srt"
+    return _PATH_FORMAT.get(os.path.splitext(path)[1].lower())
+
+
+def resolve_export_target(path: str, fmt: str | None = None) -> dict[str, Any]:
+    """Resolve ``(path, format)`` for ``export_timeline``.
+
+    ``fmt`` wins when both are given. A path without a known suffix gets the
+    format's extension appended.
+    """
+    canonical: str | None = None
+    if fmt:
+        key = str(fmt).strip().lower().lstrip(".")
+        canonical = _EXPORT_ALIASES.get(key)
+        if canonical is None:
+            known = ", ".join(EXPORT_FORMATS)
+            return fail(f"unknown export format {fmt!r}; use {known}")
+    inferred = format_from_path(path) if path else None
+    if canonical is None:
+        canonical = inferred
+    if not path:
+        return fail(
+            "path is required (use .otio, .fcpxml, .mlt, .xmeml, .chapters.txt, or .chapters.srt)"
+        )
+    if canonical is None:
+        known = ", ".join(EXPORT_FORMATS)
+        return fail(f"cannot infer export format from {path!r}; pass fmt= ({known})")
+    suffix = EXPORT_FORMATS[canonical]
+    current = format_from_path(path)
+    dest = path
+    if current is None:
+        dest = path + suffix
+    elif current != canonical:
+        dest = path[: -len(EXPORT_FORMATS[current])] + suffix
+    return ok(path=dest, format=canonical)
+
+
+def _empty_track(kind: str, name: str) -> dict[str, Any]:
+    return {
+        "type": kind,
+        "name": name,
+        "mute": False,
+        "solo": False,
+        "volume": 1.0,
+        "composite_level": 1.0,
+        "envelope": [],
+        "events": [],
+    }
+
+
+def _clip_event(
+    *,
+    name: str,
+    media_path: str,
+    start_seconds: float,
+    length_seconds: float,
+    take_offset_seconds: float = 0.0,
+) -> dict[str, Any]:
+    return {
+        "name": name,
+        "media_path": media_path,
+        "start_seconds": float(start_seconds),
+        "length_seconds": float(length_seconds),
+        "take_offset_seconds": float(take_offset_seconds),
+        "opacity": 1.0,
+        "gain": 1.0,
+        "motion": [],
+        "fades": {},
+        "kind": "clip",
+    }
+
+
+def _remember_media(store: OtioBackend, path: str) -> None:
+    if not path or path in {m.get("path") for m in store.media}:
+        return
+    store.media.append({"path": path, "name": os.path.basename(path)})
+
+
+def _markers_from_rows(rows: Any) -> list[dict[str, Any]]:
+    if rows is None:
+        return []
+    if isinstance(rows, dict):
+        rows = rows.get("chapters") or rows.get("markers") or []
+    markers: list[dict[str, Any]] = []
+    for item in rows:
+        if not isinstance(item, dict):
+            continue
+        raw_t = item.get("at_seconds")
+        if raw_t is None:
+            raw_t = item.get("t_sec", item.get("t", item.get("start_seconds", item.get("start"))))
+        name = item.get("name") or item.get("title") or item.get("label") or "marker"
+        try:
+            at = float(raw_t)
+        except (TypeError, ValueError):
+            continue
+        markers.append(
+            {
+                "at_seconds": at,
+                "name": str(name),
+                "note": item.get("note") or "",
+                "color": item.get("color") or "Green",
+            }
+        )
+    markers.sort(key=lambda m: (m["at_seconds"], m["name"]))
+    return markers
+
+
+def otio_from_project_state(state: dict[str, Any], markers: list[dict[str, Any]] | None = None) -> OtioBackend:
+    """Build an interchange timeline from ``project.get_state`` + marker rows."""
+    store = OtioBackend()
+    store.width = int(state.get("width") or 1920)
+    store.height = int(state.get("height") or 1080)
+    store.fps = float(state.get("fps") or state.get("frame_rate") or 24)
+    store.project_name = str(state.get("project_name") or "Untitled")
+    for tr in state.get("tracks") or []:
+        kind = str(tr.get("type") or "video").lower()
+        if kind not in {"video", "audio", "subtitle"}:
+            kind = "video"
+        name = str(tr.get("name") or kind)
+        store.tracks.append(_empty_track(kind, name))
+    for ev in state.get("events") or []:
+        idx = int(ev.get("track_index") or 0)
+        while len(store.tracks) <= idx:
+            store.tracks.append(_empty_track("video", f"V{len(store.tracks) + 1}"))
+        path = str(ev.get("media_path") or ev.get("path") or "")
+        name = str(ev.get("media_name") or ev.get("name") or os.path.basename(path) or "clip")
+        store.tracks[idx]["events"].append(
+            _clip_event(
+                name=name,
+                media_path=path,
+                start_seconds=float(ev.get("start_seconds") or 0),
+                length_seconds=float(ev.get("length_seconds") or 0),
+                take_offset_seconds=float(ev.get("take_offset_seconds") or 0),
+            )
+        )
+        _remember_media(store, path)
+    store.markers = _markers_from_rows(markers)
+    return store
+
+
+def otio_from_edit(timeline: str | dict[str, Any]) -> OtioBackend:
+    """Build an interchange timeline from an edit.json document or sidecar path."""
+    doc = load_edit(timeline)
+    store = OtioBackend()
+    output = doc["output"]
+    store.width = int(output["width"])
+    store.height = int(output["height"])
+    store.fps = float(output["fps"])
+    store.project_name = str(doc.get("id") or doc.get("name") or "edit")
+    store.tracks = [_empty_track("video", "V1"), _empty_track("audio", "A1")]
+    cursor = 0.0
+    for seg in doc["segments"]:
+        source = str(seg["source"])
+        length = float(seg["out"]) - float(seg["in"])
+        take = float(seg["in"])
+        label = str(seg.get("label") or os.path.basename(source) or "clip")
+        store.tracks[0]["events"].append(
+            _clip_event(
+                name=label,
+                media_path=source,
+                start_seconds=cursor,
+                length_seconds=length,
+                take_offset_seconds=take,
+            )
+        )
+        _remember_media(store, source)
+        audio_src = str(seg.get("audio_source") or source)
+        audio_offset = float(seg.get("audio_offset") or 0.0)
+        if seg.get("audio_source"):
+            audio_take = audio_offset if audio_offset else take
+        else:
+            audio_take = take + audio_offset
+        store.tracks[1]["events"].append(
+            _clip_event(
+                name=os.path.basename(audio_src) or "audio",
+                media_path=audio_src,
+                start_seconds=cursor,
+                length_seconds=length,
+                take_offset_seconds=audio_take,
+            )
+        )
+        _remember_media(store, audio_src)
+        cursor += length
+    chapter_rows = doc.get("chapters")
+    if chapter_rows is None:
+        chapter_rows = doc.get("markers")
+    store.markers = _markers_from_rows(chapter_rows)
+    return store
 
 
 def _rational(seconds: float, fps: float) -> dict[str, Any]:

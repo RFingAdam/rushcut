@@ -92,7 +92,8 @@ class FfmpegBackend:
             live=False,
             notes=(
                 "Headless ffmpeg. Timeline is in-memory; render.start encodes. "
-                "project.save still writes .otio / .fcpxml / .mlt as interchange."
+                "project.save / export_timeline write .otio / .fcpxml / .mlt / .xmeml "
+                "and chapter lists as interchange."
             ),
             transport_play=False,
             transport_seek=False,
@@ -107,7 +108,7 @@ class FfmpegBackend:
         )
         sheet["studio_required"] = False
         sheet["platforms"] = ["windows", "macos", "linux"]
-        sheet["export_formats"] = ["otio", "fcpxml", "mlt", "mp4"]
+        sheet["export_formats"] = ["otio", "fcpxml", "mlt", "xmeml", "chapters.txt", "chapters.srt", "mp4"]
         return sheet
 
     def call(self, method: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
