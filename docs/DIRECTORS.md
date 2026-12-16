@@ -6,8 +6,15 @@ does not pick clips itself. Anyone can plug in a director: a local Python
 class, an external process, or (later) a hosted service.
 
 The only contract between a director and the renderer is `edit.json`
-(`rushcut.edit/v1`). Vendor-private fields go under `x-<vendor>` keys; the
-renderer ignores them and the sidecar round-trips them.
+(`rushcut.edit/v1`). Vendor-private fields go under `x-<vendor>` keys;
+`apply_timeline` ignores them and the sidecar round-trips them.
+
+`rushcut run` / `rushcut refine` are still coming (#20). Until then, list
+directors with `rushcut directors` (the built-in `basic` director is
+installed), plan with `load_director('basic')` or write the cut yourself,
+and render with `rushcut apply` / `apply_timeline`. Score with
+`rushcut check`. See
+[the README automated-edits section](../README.md#automated-edits).
 
 ## Python interface
 
@@ -26,7 +33,7 @@ class Director(Protocol):
 put file bytes, base64, or decoded PCM in `analysis` or `ctx`.
 
 `Feedback` is `{prompt, hints, gate_report}`. `gate_report` is the last
-`rushcut check` / `run_checks` report.
+`rushcut check` / `run_checks` report (that report shape exists today).
 
 JSON Schemas ship in the package:
 
@@ -49,6 +56,7 @@ my-director = "mypkg.mod:MyDirector"
 ```
 
 ```bash
+# from a clone, after pip install -e . in server/
 rushcut directors             # installed entry points + capabilities
 rushcut directors --json
 ```
@@ -62,13 +70,14 @@ d = load_director('python:mypkg.mod:MyDirector')
 d = load_director('exec:director rushcut-serve', run_dir='runs/latest')
 ```
 
+`exec:` is argv-only (no shell) and times out. Media is by path, never by
+content.
+
 ## JSON-RPC 2.0 (`exec:`)
 
 One JSON object per line on stdin. Replies on stdout. Logs on stderr (Rushcut
 appends them to `<run_dir>/director.stderr.log`). Protocol id:
-`rushcut.director/v1`.
-
-Methods:
+`rushcut.director/v1`. Media by path, never by content.
 
 | Method | Params | Result |
 |---|---|---|
@@ -94,13 +103,17 @@ Example:
 }}
 ```
 
-A copy-paste process is [`examples/directors/echo_director.py`](../examples/directors/echo_director.py):
+A copy-paste process is [`examples/directors/echo_director.py`](../examples/directors/echo_director.py)
+(self-contained: no Rushcut import). Generate a tiny clip with
+[`examples/media/make_samples.py`](../examples/media/make_samples.py)
+and run the conformance kit:
 
 ```bash
 # from a clone, after pip install -e ".[dev]" in server/
+python examples/media/make_samples.py --out /tmp/rushcut-samples
 python -c "from rushcut.director.testing import run_conformance; \
   print(run_conformance('exec:python examples/directors/echo_director.py', \
-    media_path='clip.mp4', run_dir='out'))"
+    media_path='/tmp/rushcut-samples/talking_head.mp4', run_dir='out'))"
 ```
 
 ## Conformance kit
@@ -121,7 +134,8 @@ The echo director above is run through this kit in CI.
 `basic` (`server/rushcut/directors/basic.py`, entry point `basic`) is the
 built-in director. It plans with public heuristics and, when
 `director.model` is set, can call an OpenAI-compatible chat API. Keys and
-the model name come from the environment only:
+the model name come from the environment only — never from YAML, never
+logged, never written to the run dir:
 
 | Variable | Purpose |
 |---|---|
@@ -139,11 +153,9 @@ With no key or model, `basic` stays offline and uses heuristics:
   `length_s`.
 
 Prompt templates ship as package data (`rushcut.prompts.basic_plan.md` and
-`basic_refine.md`). Variables (`{{intent}}`, `{{transcript}}`,
-`{{analysis}}`, `{{profile}}`, `{{mode}}`, `{{length_s}}`, `{{count}}`,
-`{{seed}}`, `{{source}}`, `{{duration_seconds}}`, plus `{{edit}}` /
-`{{feedback}}` on refine) are documented in those files.
-`director.options.prompt_file` overrides them (a markdown file, a
-directory, or `{plan, refine}` paths). Invalid LLM JSON is retried once,
-then the heuristic plan is used and `x-basic` records the fallback.
-`score()` is a 0-10 heuristic from the objective quality gate only.
+`basic_refine.md`). Variables and how to swap them:
+[PROMPTS.md](PROMPTS.md). `director.options.prompt_file` overrides them
+(a markdown file, a directory, or `{plan, refine}` paths). Invalid LLM
+JSON is retried once, then the heuristic plan is used and `x-basic`
+records the fallback. `score()` is a 0-10 heuristic from the objective
+quality gate only.

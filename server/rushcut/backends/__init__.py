@@ -3,7 +3,7 @@
   ffmpeg    Headless ffmpeg (probe, cut, concat, mix, reframe, render)
   vegas     MAGIX VEGAS Pro (C# host, TCP 127.0.0.1:8752) — default, for existing installs
   resolve   DaVinci Resolve Studio via DaVinciResolveScript / fusionscript
-  otio      In-memory timeline I/O; project.save writes .otio / .fcpxml / .mlt
+  otio      In-memory timeline I/O; project.save writes .otio / .fcpxml / .mlt / .xmeml
 """
 from __future__ import annotations
 

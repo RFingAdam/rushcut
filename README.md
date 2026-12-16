@@ -42,6 +42,7 @@ Blackmagic Design. See [NOTICE](NOTICE).
 
 ## Contents
 
+- [Automated edits](#automated-edits)
 - [Backends](#backends)
 - [60-second quickstart](#60-second-quickstart)
 - [Register with your MCP client](#register-with-your-mcp-client)
@@ -56,6 +57,59 @@ Blackmagic Design. See [NOTICE](NOTICE).
 - [Roadmap](#roadmap)
 - [Contributing](#contributing)
 - [License](#license)
+
+## Automated edits
+
+Someone with a video and FFmpeg on PATH should get an edited file in
+minutes, then customize it with a profile. The one-command path is not
+on main yet.
+
+**Coming soon** (`rushcut run` / `rushcut refine`, issue #20). The
+director plug-in and built-in `basic` director are here; `rushcut
+directors` lists them:
+
+```bash
+# Coming soon (#20):
+# pip install rushcut-mcp
+# rushcut run input.mp4 --profile podcast_short
+# rushcut refine runs/2026-12-15_take --prompt "keep the second joke, drop the intro"
+```
+
+That run will write `runs/<date>_<name>/` with `edit.vN.json`, `out/`
+(renders, thumbnails, srt, chapters, exports), `report.json`,
+`report.md`, `log.jsonl`, and `profile.resolved.yaml`. `rushcut check`
+already understands that layout if you pass the directory as the target.
+
+**Today**, from a clone (the package is not on PyPI yet):
+
+```bash
+git clone https://github.com/RFingAdam/rushcut.git rushcut
+cd rushcut/server
+python -m venv .venv
+source .venv/bin/activate          # Windows: .venv\Scripts\activate
+pip install -e .
+cd ..
+
+python examples/media/make_samples.py --out /tmp/rushcut-samples
+rushcut profile validate examples/profiles/podcast_short.yaml
+rushcut directors
+rushcut apply /tmp/rushcut-samples/talking_head.edit.json -o /tmp/rushcut-samples/out.mp4
+rushcut check-media /tmp/rushcut-samples/out.mp4
+rushcut check /tmp/rushcut-samples/out.mp4 --profile examples/profiles/podcast_short.yaml
+rushcut fits-cap '{"segments":[{"in":0,"out":0.8}]}' --max 2
+```
+
+`make_samples.py` writes tiny lavfi clips (nothing large is committed).
+`apply` renders the companion `talking_head.edit.json`. `check` may exit
+`2` on a 0.8 s tone — loudness and required features are real gates;
+`--mode warn` reports without failing. Gallery profiles:
+[examples/profiles/](examples/profiles/). Field reference:
+[docs/PROFILES.md](docs/PROFILES.md). Director plug-in (`rushcut
+directors`, including `basic`): [docs/DIRECTORS.md](docs/DIRECTORS.md).
+Prompt templates: [docs/PROMPTS.md](docs/PROMPTS.md).
+
+MCP agents: prefer `run_edit` / `refine_edit` when they exist; until then
+fall back to the single tools in [skills/rushcut/SKILL.md](skills/rushcut/SKILL.md).
 
 ## Backends
 
@@ -163,14 +217,14 @@ A ready-made agent skill that explains the typical tool flow lives in
 
 ## Tool catalog
 
-107 tools, generated from the server's registered tool list. Tool names are
+108 tools, generated from the server's registered tool list. Tool names are
 stable across backends; unsupported calls return `{"ok": false, ...}` with a
 reason instead of raising.
 
 | Category | Tools |
 |---|---|
 | Backend and session (6) | `list_editors`, `editor_info`, `editor_capabilities`, `ping`, `host_info`, `ensure_host` |
-| Project (6) | `new_project`, `open_project`, `save_project`, `get_project_state`, `get_selected_events`, `set_project_video` |
+| Project (7) | `new_project`, `open_project`, `save_project`, `export_timeline`, `get_project_state`, `get_selected_events`, `set_project_video` |
 | Media pool (4) | `import_media`, `list_media`, `replace_media`, `set_media_alpha` |
 | Tracks (5) | `add_track`, `set_track_props`, `set_track_composite_level`, `clear_track_events`, `clear_envelope` |
 | Clips / events (11) | `place_media`, `add_video_event`, `add_audio_event`, `add_title`, `trim_event`, `move_event`, `delete_event`, `set_event_fades`, `set_event_opacity`, `set_event_gain`, `set_motion_keyframes` |
@@ -387,6 +441,9 @@ also read regions and templates from a profile's `screen` block (below) when
 
 A versioned YAML file (`schema: rushcut.profile/v1`). This repo validates the
 safeguard fields; other keys are kept for the rest of the profile schema (#17).
+Every modelled field, its default, and `extends` (coming soon):
+[docs/PROFILES.md](docs/PROFILES.md). Six commented gallery profiles:
+[examples/profiles/](examples/profiles/).
 
 ```yaml
 schema: rushcut.profile/v1
@@ -672,10 +729,13 @@ render with presets, ffprobe verification and sidecars; VEGAS dual-mode host
   listener to match the client transport.
 - More live NLE adapters (survey and candidates in
   [docs/EDITORS.md](docs/EDITORS.md)).
-- Full `rushcut run` pipeline and the rest of the quality gate (#20, #22).
-  Speech-boundary / required-features / source-preference checks are already
-  in `rushcut check`. Directors plug in over the interface in
-  [docs/DIRECTORS.md](docs/DIRECTORS.md) (`rushcut directors`).
+- Full `rushcut run` / `rushcut refine` pipeline (#20) and the rest of
+  the edit-profile schema (`extends`, built-in ids). Speech-boundary /
+  required-features / source-preference checks are already in
+  `rushcut check`. Directors plug in over the interface in
+  [docs/DIRECTORS.md](docs/DIRECTORS.md) (`rushcut directors`, including
+  `basic`). Profile gallery and prompt templates:
+  [docs/PROFILES.md](docs/PROFILES.md), [docs/PROMPTS.md](docs/PROMPTS.md).
 
 Full history and non-goals: [docs/ROADMAP.md](docs/ROADMAP.md).
 
@@ -705,8 +765,10 @@ If you change a host method or MCP tool, update
 | `host/` | VEGAS C# host (`VegasDirectorHost.cs`), Application Extension wrapper, `build.ps1` |
 | `scripts/register_claude.py` | Write a Claude Desktop entry for this checkout (Windows) |
 | `skills/rushcut/SKILL.md` | Agent skill describing the tool flow |
+| `examples/profiles/` | Commented gallery profiles (podcast / gaming Shorts, tutorial, vlog, talking head, interview) |
+| `examples/media/make_samples.py` | Tiny lavfi clips for docs and CI (no media committed) |
 | `server/tests/` | Mocked hosts and synthetic ffmpeg fixtures |
-| `docs/` | Setup, FFmpeg, Resolve, protocol, API coverage, editors, roadmap, migration, licensing |
+| `docs/` | Setup, FFmpeg, Resolve, protocol, API coverage, editors, profiles, directors, prompts, roadmap, migration, licensing |
 
 **Editing standards stay downstream.** Rushcut ships generic editing
 primitives only. House styles, layouts, presets and the editing standard a

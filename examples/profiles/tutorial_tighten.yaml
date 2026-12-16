@@ -1,0 +1,43 @@
+# Tutorial tighten — drop dead air, keep every step of the demo.
+# Validate: rushcut profile validate examples/profiles/tutorial_tighten.yaml
+schema: rushcut.profile/v1
+id: tutorial_tighten
+label: Tutorial tighten
+intent: "Remove pauses over 1.5 s. Keep every numbered step and the payoff."
+outputs:
+  - {kind: longform, aspect: "16:9", count: 1, length_s: {target: 480, min: 180, max: 900}}
+director: {provider: basic, model: null, options: {}}
+required_features:
+  - captions
+  - loudness_normalize
+source_preference:
+  order: [local_recording, platform_vod]
+  on_mismatch: warn
+captions: {style: default}
+pacing:                    # measure_pacing / quality.pacing (#14)
+  max_dead_air_s: 1.5
+audio:
+  tracks:
+    - {role: mix, audio_index: 0}
+    - {role: mic, audio_index: 1}
+lexicon:
+  initial_prompt: "tutorial, step, click, menu"
+  hotwords: []
+transcript:
+  chunk_seconds: 600
+  overlap_seconds: 30
+  drift_threshold_s: 0.25
+  model: auto
+quality:
+  gate: strict
+  min_score: 8.0
+  max_refine_passes: 3
+  length_s: 900
+  black_frozen_s: 0.5
+  speech_boundary: {pad_seconds: 0.12, mode: fail}
+  turn_completeness: {reply_window_seconds: 2.5, mode: off}
+  seams: {window_ms: 300, voiced_threshold_db: -32, mode: warn}
+  pacing: {max_dead_air_s: 1.5, hook_within_s: 8.0, mode: fail}
+  loudness: {target_lufs: -16, tolerance_lu: 1.0, true_peak_limit: -1.5, mode: fail}
+story: {format: null}
+exports: [mp4, edit_json, srt, chapters]

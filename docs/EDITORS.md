@@ -46,7 +46,26 @@ dependency, JSON/XML we already know how to write) and lets:
 
 That is implemented as `OtioBackend`. It is not a live editor — no play,
 no Resolve-quality render — but `apply_crossfade` / place / trim / markers
-work, and `project.save` is the handoff.
+work, and `project.save` / `export_timeline` is the handoff.
+
+## Manual NLE import check (xmeml)
+
+CI cannot open Premiere or Resolve. After `export_timeline(path, fmt='xmeml')`
+(or `save_project('cut.xmeml')` on the ffmpeg/otio backend):
+
+1. **Premiere Pro** — File > Import the `.xmeml`. A sequence should open
+   whose clips sit at the XML `<start>` / `<end>` frames with matching
+   `<in>` / `<out>` source frames. Sequence markers appear at each
+   `<marker><in>` (out `-1` is a still marker).
+2. **DaVinci Resolve** — Media Pool > Import > Timeline (FCP 7 XML), or
+   File > Import Timeline. Same clip placement; markers on the timeline.
+3. **Shotcut** — open the `.mlt`. Markers are on the tractor as
+   `shotcut:markers` (text / start / end / colour).
+
+Expected against the schema test
+`test_xmeml_export_places_clips_and_markers` / `test_export_timeline_xmeml_fmt_writes_schema`:
+clip start/end/in/out match those frame numbers; marker names and `in`
+frames match. Document any NLE that rejects the XML in a follow-up.
 
 ## Survey of the rest
 
