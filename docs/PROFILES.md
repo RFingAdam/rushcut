@@ -115,15 +115,15 @@ string `"off"`.
 
 These match the rest of the #17 shape. They round-trip through
 `validate_profile` and show up in `profile` JSON. The director plug-in
-interface is in [DIRECTORS.md](DIRECTORS.md) (`rushcut directors`).
-Nothing plans or renders from these extra keys until `rushcut run` (#20)
-and the default director (#19) land.
+and built-in `basic` director are in [DIRECTORS.md](DIRECTORS.md)
+(`rushcut directors`). Nothing end-to-end plans and renders from these
+extra keys until `rushcut run` (#20) lands.
 
 | Field | Role | Tools / issue |
 |---|---|---|
-| `intent` | free-text editor brief | director `plan` (#19) |
+| `intent` | free-text editor brief | `basic` director `plan` |
 | `outputs[]` | `{kind, aspect, count, length_s}` | `rushcut run` (#20) |
-| `director` | `{provider, model, options}` | plug-in #18; default `basic` is #19. `options` is opaque. |
+| `director` | `{provider, model, options}` | plug-in + `basic`. `options` is opaque. LLM key from `RUSHCUT_LLM_API_KEY` only. |
 | `layout` | vertical compositor | `compose_layout` (#7) |
 | `captions` | chunking / style | `generate_captions`, `burn_captions` (#10) |
 | `motion` | zoom / ramps / lens | timeline effects (#5, #6) |

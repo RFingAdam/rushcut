@@ -64,10 +64,9 @@ Someone with a video and FFmpeg on PATH should get an edited file in
 minutes, then customize it with a profile. The one-command path is not
 on main yet.
 
-**Coming soon** (`rushcut run` / `rushcut refine`, issue #20, after the
-default director in #19 / [#80](https://github.com/RFingAdam/rushcut/pull/80)).
-The plug-in interface is here; `rushcut directors` lists installed
-directors:
+**Coming soon** (`rushcut run` / `rushcut refine`, issue #20). The
+director plug-in and built-in `basic` director are here; `rushcut
+directors` lists them:
 
 ```bash
 # Coming soon (#20):
@@ -106,9 +105,8 @@ rushcut fits-cap '{"segments":[{"in":0,"out":0.8}]}' --max 2
 `--mode warn` reports without failing. Gallery profiles:
 [examples/profiles/](examples/profiles/). Field reference:
 [docs/PROFILES.md](docs/PROFILES.md). Director plug-in (`rushcut
-directors`, Python / `exec:` / entry points):
-[docs/DIRECTORS.md](docs/DIRECTORS.md). Prompt templates (spec only until
-#19 lands): [docs/PROMPTS.md](docs/PROMPTS.md).
+directors`, including `basic`): [docs/DIRECTORS.md](docs/DIRECTORS.md).
+Prompt templates: [docs/PROMPTS.md](docs/PROMPTS.md).
 
 MCP agents: prefer `run_edit` / `refine_edit` when they exist; until then
 fall back to the single tools in [skills/rushcut/SKILL.md](skills/rushcut/SKILL.md).
@@ -674,6 +672,9 @@ your MCP client config.
 | `RUSHCUT_OUTPUT_ROOTS` | unset (unrestricted, one warning) | Allowed output directories. `;`-separated or a JSON list. Every `output_path` / `output_dir` is resolved (including `..`, symlinks/junctions, UNC) and refused with `{ok:false, error:"output outside allowed roots"}` when it falls outside. |
 | `RUSHCUT_WORK_ROOTS` | first output root | Scratch / temp directories. Defaults to the first output root instead of `%TEMP%`. |
 | `RUSHCUT_PROFILE` | unset | Path to `edit_profile.yaml`. Its `output_roots` / `work_roots` apply when the env vars are unset. |
+| `RUSHCUT_LLM_BASE_URL` | `https://api.openai.com/v1` | OpenAI-compatible API root for the basic director. Used only when `director.model` is set. |
+| `RUSHCUT_LLM_MODEL` | unset | Model id for the basic director LLM path. |
+| `RUSHCUT_LLM_API_KEY` | unset | Bearer token for the basic director LLM path. Never put keys in `edit_profile.yaml`. |
 
 ## Security
 
@@ -728,13 +729,13 @@ render with presets, ffprobe verification and sidecars; VEGAS dual-mode host
   listener to match the client transport.
 - More live NLE adapters (survey and candidates in
   [docs/EDITORS.md](docs/EDITORS.md)).
-- Full `rushcut run` / `rushcut refine` pipeline (#20), the default `basic`
-  director (#19), and the rest of the edit-profile schema (`extends`,
-  built-in ids). Speech-boundary / required-features / source-preference
-  checks are already in `rushcut check`. Directors plug in over the
-  interface in [docs/DIRECTORS.md](docs/DIRECTORS.md) (`rushcut directors`).
-  Profile gallery and prompt spec: [docs/PROFILES.md](docs/PROFILES.md),
-  [docs/PROMPTS.md](docs/PROMPTS.md).
+- Full `rushcut run` / `rushcut refine` pipeline (#20) and the rest of
+  the edit-profile schema (`extends`, built-in ids). Speech-boundary /
+  required-features / source-preference checks are already in
+  `rushcut check`. Directors plug in over the interface in
+  [docs/DIRECTORS.md](docs/DIRECTORS.md) (`rushcut directors`, including
+  `basic`). Profile gallery and prompt templates:
+  [docs/PROFILES.md](docs/PROFILES.md), [docs/PROMPTS.md](docs/PROMPTS.md).
 
 Full history and non-goals: [docs/ROADMAP.md](docs/ROADMAP.md).
 

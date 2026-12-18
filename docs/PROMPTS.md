@@ -1,36 +1,36 @@
 # Prompt templates (basic director)
 
-**Coming soon (#19, [PR #80](https://github.com/RFingAdam/rushcut/pull/80)).**
-Main today has no `basic` director, no `rushcut.prompts` package data,
-and no `director.options.prompt_file` override. This page documents the
-planned templates so you can write a replacement before that PR lands.
-Do not set `director.model` on a profile and expect an LLM call.
+The built-in `basic` director ships two markdown templates as package
+data. Heuristics (no network) are the default. The LLM path runs only
+when `director.model` is set **and** `RUSHCUT_LLM_MODEL` plus
+`RUSHCUT_LLM_API_KEY` are in the environment (`RUSHCUT_LLM_BASE_URL`
+optional). Keys in YAML are rejected by `rushcut profile validate`
+(`*_key` / `*_token` / `*_secret`). The key is never logged or written.
 
-Until then: write the cut yourself (or have the MCP agent call
-`probe_media` / `transcribe_media` and decide in/out points), render
-with `rushcut apply`, and gate with `rushcut check`. See
+Until `rushcut run` (#20) lands, load `basic` yourself
+(`load_director('basic')` / `rushcut directors`), render with
+`rushcut apply`, and gate with `rushcut check`. See
 [DIRECTORS.md](DIRECTORS.md) and [the README](../README.md#automated-edits).
 
-## What will ship
+## What ships
 
 Package data:
 
 - `rushcut.prompts/basic_plan.md` — `plan()`
 - `rushcut.prompts/basic_refine.md` — `refine()`
 
-`director.options.prompt_file` will override the matching template
-(absolute path or a path relative to the profile). The LLM path will
-read **only** `RUSHCUT_LLM_BASE_URL`, `RUSHCUT_LLM_MODEL`, and
-`RUSHCUT_LLM_API_KEY` from the environment. Keys in YAML are rejected
-by `rushcut profile validate` today (`*_key` / `*_token` / `*_secret`).
+`director.options.prompt_file` overrides the matching template
+(absolute path, a path relative to the profile, a directory, or
+`{plan, refine}` paths). The LLM path reads **only**
+`RUSHCUT_LLM_BASE_URL`, `RUSHCUT_LLM_MODEL`, and `RUSHCUT_LLM_API_KEY`
+from the environment.
 
-Heuristics (no network) remain the default when `director.model` is
-unset. Invalid JSON from the model gets one retry, then heuristic
-fallback.
+Invalid JSON from the model gets one retry, then heuristic fallback
+(`x-basic` records that).
 
 ## Template variables
 
-Both templates will substitute `{{name}}` (double braces). Paths only,
+Both templates substitute `{{name}}` (double braces). Paths only,
 never file bytes.
 
 | Variable | Plan | Refine | Meaning |
@@ -58,7 +58,7 @@ seconds). No markdown fences. `refine` must bump `version`.
 2. Keep every `{{variable}}` you still need; drop the rest.
 3. Spell out house rules in the intent section (what to open on, what
    never to cut, how many windows).
-4. Point `director.options.prompt_file` at the file once #19 lands.
+4. Point `director.options.prompt_file` at the file.
 
 Leave ranking, per-creator learning, and calibrated scoring out of the
 template. Those belong in another director.
@@ -101,5 +101,5 @@ Transcript: {{transcript}}
   prompt, so every run of that profile shares them.
 - Ask for source-file seconds, not ticks or frames.
 - If you need vendor fields, put them under `x-<vendor>` so
-  `apply_timeline` ignores them (this already works on main).
+  `apply_timeline` ignores them.
 - Do not paste API keys into the template or the profile.
