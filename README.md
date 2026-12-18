@@ -65,8 +65,9 @@ minutes, then customize it with a profile. The one-command path is not
 on main yet.
 
 **Coming soon** (`rushcut run` / `rushcut refine`, issue #20, after the
-director plug-in in #18 / #19 and [PR #79](https://github.com/RFingAdam/rushcut/pull/79)
-/ [#80](https://github.com/RFingAdam/rushcut/pull/80)):
+default director in #19 / [#80](https://github.com/RFingAdam/rushcut/pull/80)).
+The plug-in interface is here; `rushcut directors` lists installed
+directors:
 
 ```bash
 # Coming soon (#20):
@@ -92,6 +93,7 @@ cd ..
 
 python examples/media/make_samples.py --out /tmp/rushcut-samples
 rushcut profile validate examples/profiles/podcast_short.yaml
+rushcut directors
 rushcut apply /tmp/rushcut-samples/talking_head.edit.json -o /tmp/rushcut-samples/out.mp4
 rushcut check-media /tmp/rushcut-samples/out.mp4
 rushcut check /tmp/rushcut-samples/out.mp4 --profile examples/profiles/podcast_short.yaml
@@ -103,9 +105,10 @@ rushcut fits-cap '{"segments":[{"in":0,"out":0.8}]}' --max 2
 `2` on a 0.8 s tone — loudness and required features are real gates;
 `--mode warn` reports without failing. Gallery profiles:
 [examples/profiles/](examples/profiles/). Field reference:
-[docs/PROFILES.md](docs/PROFILES.md). Director interface (spec only until
-#18 lands): [docs/DIRECTORS.md](docs/DIRECTORS.md). Prompt templates
-(spec only until #19 lands): [docs/PROMPTS.md](docs/PROMPTS.md).
+[docs/PROFILES.md](docs/PROFILES.md). Director plug-in (`rushcut
+directors`, Python / `exec:` / entry points):
+[docs/DIRECTORS.md](docs/DIRECTORS.md). Prompt templates (spec only until
+#19 lands): [docs/PROMPTS.md](docs/PROMPTS.md).
 
 MCP agents: prefer `run_edit` / `refine_edit` when they exist; until then
 fall back to the single tools in [skills/rushcut/SKILL.md](skills/rushcut/SKILL.md).
@@ -725,11 +728,12 @@ render with presets, ffprobe verification and sidecars; VEGAS dual-mode host
   listener to match the client transport.
 - More live NLE adapters (survey and candidates in
   [docs/EDITORS.md](docs/EDITORS.md)).
-- Full `rushcut run` / `rushcut refine` pipeline (#20), pluggable directors
-  (#18, #19), and the rest of the edit-profile schema (`extends`, built-in
-  ids). Speech-boundary / required-features / source-preference checks are
-  already in `rushcut check`. Profile gallery and the director/prompt spec:
-  [docs/PROFILES.md](docs/PROFILES.md), [docs/DIRECTORS.md](docs/DIRECTORS.md),
+- Full `rushcut run` / `rushcut refine` pipeline (#20), the default `basic`
+  director (#19), and the rest of the edit-profile schema (`extends`,
+  built-in ids). Speech-boundary / required-features / source-preference
+  checks are already in `rushcut check`. Directors plug in over the
+  interface in [docs/DIRECTORS.md](docs/DIRECTORS.md) (`rushcut directors`).
+  Profile gallery and prompt spec: [docs/PROFILES.md](docs/PROFILES.md),
   [docs/PROMPTS.md](docs/PROMPTS.md).
 
 Full history and non-goals: [docs/ROADMAP.md](docs/ROADMAP.md).
@@ -755,7 +759,7 @@ If you change a host method or MCP tool, update
 
 | Path | What |
 |---|---|
-| `server/rushcut/` | FastMCP server, tool facade, backends, analysis, profile, quality, render helpers |
+| `server/rushcut/` | FastMCP server, tool facade, backends, analysis, profile, quality, director plug-in, render helpers |
 | `server/vegas_director_mcp/` and the other legacy alias packages | Deprecated aliases for `rushcut` (one release; see [docs/MIGRATION.md](docs/MIGRATION.md)) |
 | `host/` | VEGAS C# host (`VegasDirectorHost.cs`), Application Extension wrapper, `build.ps1` |
 | `scripts/register_claude.py` | Write a Claude Desktop entry for this checkout (Windows) |

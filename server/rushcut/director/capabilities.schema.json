@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/RFingAdam/rushcut/director_caps.schema.json",
+  "title": "Rushcut DirectorCaps",
+  "description": "What a director can plan, and whether it implements refine and score.",
+  "type": "object",
+  "additionalProperties": true,
+  "required": ["name", "outputs", "can_refine", "can_score"],
+  "properties": {
+    "name": { "type": "string", "minLength": 1 },
+    "protocol": { "type": "string" },
+    "outputs": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "Output kinds this director can plan (short, longform, …)."
+    },
+    "can_refine": { "type": "boolean" },
+    "can_score": { "type": "boolean" },
+    "can_plan": { "type": "boolean" }
+  }
+}

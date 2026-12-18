@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/RFingAdam/rushcut/analysis.schema.json",
+  "title": "Rushcut Analysis",
+  "description": "Grounding data passed to Director.plan. Media is referenced by filesystem path, never inlined as bytes or base64.",
+  "type": "object",
+  "additionalProperties": true,
+  "properties": {
+    "schema": {
+      "type": "string",
+      "description": "Document type. Preferred value: rushcut.analysis/v1"
+    },
+    "path": {
+      "type": "string",
+      "description": "Primary media path (same as sources[0].path when present)."
+    },
+    "duration_seconds": {
+      "type": "number",
+      "minimum": 0
+    },
+    "sources": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/source" }
+    },
+    "transcript": {
+      "type": "object",
+      "additionalProperties": true,
+      "description": "Word timestamps and optional speaker turns."
+    },
+    "scenes": {
+      "type": "array",
+      "description": "Scene-change list from detect_scenes (optional)."
+    },
+    "audio": {
+      "type": "object",
+      "additionalProperties": true,
+      "description": "analyze_audio / loudness summary (optional)."
+    }
+  },
+  "$defs": {
+    "source": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "path": { "type": "string", "minLength": 1 },
+        "duration_seconds": { "type": "number", "minimum": 0 },
+        "kind": { "type": "string" },
+        "width": { "type": "integer" },
+        "height": { "type": "integer" },
+        "fps": { "type": "number" }
+      }
+    }
+  }
+}

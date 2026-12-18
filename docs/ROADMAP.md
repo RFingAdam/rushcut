@@ -41,7 +41,7 @@ Pure Python + ffmpeg (no VEGAS):
 - `rushcut check` / `check_output` — speech-boundary pad, turn-completeness, `must_include`, `required_features`, `source_preference` (local recording over platform VOD), `check_seams` / `snap_cuts`, speed-ramp speech guard, objective gate (duration, A/V offset, loudness, black/frozen, dead air, first speech, caption safe area, clipped audio, YouTube chapters), optional director score, `refine_until_pass` (#22)
 - `rushcut check --parity` / `check_parity` — layout SSIM/MAD vs an approved cut (#51)
 - `stitch_session` / `detect_region_presence` / `check_loop` / `check_media`
-- `edit_profile.yaml` safeguard fields (`schema: rushcut.profile/v1`) — full schema remains #17 (`extends`, built-in ids). Gallery + field docs: [PROFILES.md](PROFILES.md). Director / prompt specs (not shipped): [DIRECTORS.md](DIRECTORS.md), [PROMPTS.md](PROMPTS.md).
+- `edit_profile.yaml` safeguard fields (`schema: rushcut.profile/v1`) — full schema remains #17 (`extends`, built-in ids). Gallery + field docs: [PROFILES.md](PROFILES.md). Director plug-in: [DIRECTORS.md](DIRECTORS.md). Prompt spec (not shipped, #19): [PROMPTS.md](PROMPTS.md).
 - `generate_captions` / `burn_captions` — SRT + ASS (chunking, mask, karaoke) and ffmpeg burn-in (timeout/preset/CRF; timeout scaled to program length)
 - File-level `cut_media`, `concat_media` (stream-copy when codecs match), `reframe_media`, `mix_audio`, `normalize_audio`
 - `add_music_bed`, `bleep_spans`, `insert_audio`, `replace_audio_span`, `loop_fades`

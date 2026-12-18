@@ -14,7 +14,7 @@ fix. Stages, in order:
 
 | Stage | Command | What it checks |
 |---|---|---|
-| lint | `make lint` | `scripts/check_boundary.py` (private terms must stay out of this public repo) then `ruff check` on `server/rushcut`, `server/tests`, and `scripts` (rules `E`, `F`, `W`; `E501`/`E701` ignored) |
+| lint | `make lint` | `scripts/check_boundary.py` (private terms must stay out of this public repo) then `ruff check` on `server/rushcut`, `server/tests`, `scripts`, and `examples/directors` (rules `E`, `F`, `W`; `E501`/`E701` ignored) |
 | typecheck | `make typecheck` | `mypy` on the typed verify scripts (`scripts/check_boundary.py`, `scripts/verify_smoke.py`) |
 | unit tests | `make test` | `pytest -q` in `server/` (mocked hosts, synthetic ffmpeg clips; no live VEGAS or Resolve). Includes `test_docs.py`: gallery `rushcut profile validate`, `examples/media/make_samples.py`, then `rushcut apply` / `check-media` / `check` on those clips. |
 | smoke | `make smoke` | a 0.8 s lavfi fixture rendered through the real `rushcut apply` CLI, then `rushcut check-media` on the file |

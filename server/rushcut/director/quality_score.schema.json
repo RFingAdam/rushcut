@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/RFingAdam/rushcut/quality_score.schema.json",
+  "title": "Rushcut Director QualityScore",
+  "description": "Optional 0-10 director score returned by Director.score. Public Rushcut does not implement scoring itself.",
+  "type": "object",
+  "additionalProperties": true,
+  "required": ["score"],
+  "properties": {
+    "score": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 10
+    },
+    "reasons": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "detail": {
+      "type": "object",
+      "additionalProperties": true
+    }
+  }
+}

@@ -15,7 +15,7 @@ edits.
 ## Prefer `run_edit` / `refine_edit` (coming soon)
 
 When `run_edit` / `refine_edit` and `rushcut run` / `rushcut refine` ship
-(issue #20, after the director plug-in #18 / #19), **prefer those** over
+(issue #20, after the default director #19), **prefer those** over
 assembling a cut from single tools. Pass the inputs, a profile id or path,
 and optional director / editor. Read the run dir they return (`edit.vN.json`,
 `out/`, `report.json`). Call `refine_edit` with the run dir and a prompt
@@ -26,7 +26,8 @@ decide in/out yourself, `apply_timeline` or file-level ops, render, then
 `check_output`. Do not call `run_edit` today — it is not registered.
 
 Gallery profiles: `examples/profiles/`. Field reference: `docs/PROFILES.md`.
-Director spec: `docs/DIRECTORS.md`. Prompt templates: `docs/PROMPTS.md`.
+Director plug-in (`rushcut directors`): `docs/DIRECTORS.md`. Prompt
+templates (coming with #19): `docs/PROMPTS.md`.
 
 ## Typical flow
 

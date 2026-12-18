@@ -27,6 +27,14 @@
       "type": "array",
       "items": { "$ref": "#/$defs/effect" },
       "description": "Global effects applied after all segments are concatenated."
+    },
+    "version": {
+      "description": "Director edit version. refine() must return a new value."
+    }
+  },
+  "patternProperties": {
+    "^x-": {
+      "description": "Vendor extension. Kept on sidecar round trip; ignored by the renderer."
     }
   },
   "$defs": {
@@ -54,6 +62,11 @@
         "effects": {
           "type": "array",
           "items": { "$ref": "#/$defs/effect" }
+        }
+      },
+      "patternProperties": {
+        "^x-": {
+          "description": "Vendor extension. Kept on round trip; ignored by the renderer."
         }
       }
     },

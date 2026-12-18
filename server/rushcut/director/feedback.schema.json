@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/RFingAdam/rushcut/feedback.schema.json",
+  "title": "Rushcut Director Feedback",
+  "description": "Input to Director.refine: a free-text prompt, optional structured hints, and the last quality-gate report.",
+  "type": "object",
+  "additionalProperties": true,
+  "properties": {
+    "prompt": {
+      "type": "string",
+      "description": "Natural-language refine request."
+    },
+    "hints": {
+      "type": "object",
+      "additionalProperties": true,
+      "description": "Structured ops such as start=+1.5s, end=-2s, drop=c2."
+    },
+    "gate_report": {
+      "type": "object",
+      "additionalProperties": true,
+      "description": "Latest rushcut check / run_checks report (failing ids, values, director score)."
+    }
+  }
+}

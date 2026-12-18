@@ -20,6 +20,7 @@ def _build_parser() -> argparse.ArgumentParser:
             "`score-hook`, `verify-sync`, `tape-audit`, `check-media`, `check-loop`, `check-seams`, `snap-cuts`. Story: `list-story-formats`, "
             "`plan-story-edit`, `measure-pacing`, `fits-cap`. "
             "Review: `export-review-pack`. Render: `rushcut apply edit.json -o out.mp4`. "
+            "Directors: `rushcut directors`. "
             "The MCP server is `rushcut-mcp` (or python -m rushcut with no args)."
         ),
     )
@@ -346,6 +347,12 @@ def _build_parser() -> argparse.ArgumentParser:
         default=None,
         help="ffmpeg (default), vegas, or resolve",
     )
+
+    directors = sub.add_parser(
+        "directors",
+        help="List installed directors (rushcut.directors entry points) and their capabilities",
+    )
+    directors.add_argument("--json", action="store_true", dest="as_json")
     return parser
 
 
@@ -715,6 +722,32 @@ def _cmd_profile(args: argparse.Namespace) -> int:
     return 0 if result.get("ok") else 1
 
 
+def _cmd_directors(args: argparse.Namespace) -> int:
+    from .director import list_directors
+
+    rows = list_directors()
+    if args.as_json:
+        _print_json({"ok": True, "directors": rows})
+        return 0
+    if not rows:
+        print(
+            "No directors installed via the rushcut.directors entry-point group.\n"
+            "Plug one in with python:pkg.mod:Class or exec:<command>. See docs/DIRECTORS.md."
+        )
+        return 0
+    for row in rows:
+        name = row.get("name") or "(unnamed)"
+        outputs = ",".join(row.get("outputs") or []) or "-"
+        print(name)
+        print(f"  source:     {row.get('source') or 'entry-point'} {row.get('value') or ''}".rstrip())
+        print(f"  outputs:    {outputs}")
+        print(f"  can_refine: {str(row.get('can_refine', False)).lower()}")
+        print(f"  can_score:  {str(row.get('can_score', False)).lower()}")
+        if row.get("error"):
+            print(f"  error:      {row['error']}")
+    return 0
+
+
 def _cmd_apply(args: argparse.Namespace) -> int:
     from .edit import apply_timeline
 
@@ -749,6 +782,7 @@ def main(argv: list[str] | None = None) -> int:
         "check-loop": _cmd_check_loop,
         "check-media": _cmd_check_media,
         "check-seams": _cmd_check_seams,
+        "directors": _cmd_directors,
         "detect-region-presence": _cmd_region,
         "export-review-pack": _cmd_export_review_pack,
         "fits-cap": _cmd_fits_cap,

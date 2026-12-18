@@ -25,10 +25,11 @@ LIVE_SUBCOMMANDS = {
     "apply",
     "check",
     "check-media",
+    "directors",
     "fits-cap",
     "profile",
 }
-COMING_SOON_SUBCOMMANDS = {"run", "refine", "directors"}
+COMING_SOON_SUBCOMMANDS = {"run", "refine"}
 FENCE = re.compile(r"```(?:bash|sh|shell)\n(.*?)```", re.DOTALL | re.IGNORECASE)
 RUSHCUT_LINE = re.compile(r"^(?:[A-Z_]+=\S+\s+)*rushcut\s+(\S+)")
 

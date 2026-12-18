@@ -114,15 +114,16 @@ string `"off"`.
 ## Extra keys (stored, not interpreted on main)
 
 These match the rest of the #17 shape. They round-trip through
-`validate_profile` and show up in `profile` JSON. Nothing on main plans
-or renders from them until `rushcut run` (#20) and the director (#18,
-#19) land.
+`validate_profile` and show up in `profile` JSON. The director plug-in
+interface is in [DIRECTORS.md](DIRECTORS.md) (`rushcut directors`).
+Nothing plans or renders from these extra keys until `rushcut run` (#20)
+and the default director (#19) land.
 
 | Field | Role | Tools / issue |
 |---|---|---|
 | `intent` | free-text editor brief | director `plan` (#19) |
 | `outputs[]` | `{kind, aspect, count, length_s}` | `rushcut run` (#20) |
-| `director` | `{provider, model, options}` | #18, #19. `options` is opaque. |
+| `director` | `{provider, model, options}` | plug-in #18; default `basic` is #19. `options` is opaque. |
 | `layout` | vertical compositor | `compose_layout` (#7) |
 | `captions` | chunking / style | `generate_captions`, `burn_captions` (#10) |
 | `motion` | zoom / ramps / lens | timeline effects (#5, #6) |

@@ -44,7 +44,8 @@ lint:
 	@echo "==> lint"
 	$(PYTHON) $(ROOT)/scripts/check_boundary.py
 	$(PYTHON) -m ruff check --config $(ROOT)/server/pyproject.toml \
-	  $(ROOT)/server/rushcut $(ROOT)/server/tests $(ROOT)/scripts
+	  $(ROOT)/server/rushcut $(ROOT)/server/tests $(ROOT)/scripts \
+	  $(ROOT)/examples/directors
 
 typecheck:
 	@echo "==> typecheck"
