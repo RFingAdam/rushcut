@@ -55,6 +55,7 @@ RENDER_ONLY_KEYS = frozenset(
 )
 _CAPTION_KWARGS = (
     "style",
+    "size",
     "max_chars",
     "max_words",
     "max_gap",
@@ -122,6 +123,88 @@ def _render_view(edit: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def _flat_paths(value: Any) -> list[str]:
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, dict):
+        return [p for v in value.values() for p in _flat_paths(v)]
+    if isinstance(value, (list, tuple)):
+        return [p for v in value for p in _flat_paths(v)]
+    return []
+
+
+def _file_digest(path: Path) -> str:
+    digest = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _copy_if_changed(src: str | os.PathLike[str], dest: Path) -> bool:
+    """Copy ``src`` over ``dest`` unless the bytes are the same. True when copied."""
+    source = Path(src)
+    if dest.is_file():
+        try:
+            if source.resolve() == dest.resolve():
+                return False
+            if source.stat().st_size == dest.stat().st_size and _file_digest(source) == _file_digest(dest):
+                return False
+        except OSError:
+            pass
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dest.with_name(dest.name + ".tmp")
+    shutil.copyfile(source, tmp)
+    os.replace(tmp, dest)
+    return True
+
+
+def _same_sidecar(old: bytes, new: bytes) -> bool:
+    try:
+        a = json.loads(old.decode("utf-8"))
+        b = json.loads(new.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        return False
+    if not isinstance(a, dict) or not isinstance(b, dict):
+        return False
+    a.pop("written_at", None)
+    b.pop("written_at", None)
+    return a == b
+
+
+def _md_cell(text: Any) -> str:
+    return str(text if text not in (None, "") else "-").replace("|", "\\|").replace("\n", " ")
+
+
+def _history_table(history: list[dict[str, Any]], *, current: int) -> list[str]:
+    """report.md rows: one per `rushcut refine` (version, from, prompt, what changed)."""
+    lines = [
+        "",
+        "## Refine history",
+        "",
+        "| Version | From | Prompt / hints | What changed | Gate |",
+        "|---|---|---|---|---|",
+    ]
+    for row in history:
+        version = row.get("version")
+        tag = f"v{version}"
+        if row.get("undone"):
+            tag += " (undone)"
+        elif version == current:
+            tag += " (current)"
+        asks = [str(row.get("prompt") or "")] if row.get("prompt") else []
+        asks += [f"{k}={v}" for k, v in (row.get("hints") or {}).items()]
+        asks += [f"--set {k}={v}" for k, v in (row.get("set") or {}).items()]
+        if row.get("clip"):
+            asks.append(f"--clip {row['clip']}")
+        changed = "; ".join(row.get("summary") or []) or "no change"
+        lines.append(
+            f"| {_md_cell(tag)} | v{row.get('base')} | {_md_cell(', '.join(asks))} | "
+            f"{_md_cell(changed)} | {_md_cell(row.get('status'))} |"
+        )
+    return lines
+
+
 def _caption_config(profile_map: dict[str, Any]) -> dict[str, Any] | None:
     raw = profile_map.get("captions")
     required = {str(f).strip().lower() for f in profile_map.get("required_features") or []}
@@ -133,6 +216,11 @@ def _caption_config(profile_map: dict[str, Any]) -> dict[str, Any] | None:
     if raw is True or raw is not None or wanted:
         return {} if not isinstance(raw, str) else {"style": raw}
     return None
+
+
+def caption_style(cap_cfg: dict[str, Any]) -> str:
+    """The caption style preset: ``captions.preset`` (wins), else ``captions.style``."""
+    return str(cap_cfg.get("preset") or cap_cfg.get("style") or "default")
 
 
 def _audio_config(profile_map: dict[str, Any]) -> dict[str, Any]:
@@ -194,6 +282,22 @@ class _State:
 
     def save(self) -> None:
         _write_json(self.path, self.data)
+
+    def reuse(self, pattern: str, fp: str) -> dict[str, Any] | None:
+        """Any finished stage whose key matches ``pattern`` with this fingerprint.
+
+        Lets a later version reuse an earlier version's render step when its
+        inputs are the same (a refine that only touched captions keeps the
+        cut, so the timeline render is reused, not redone).
+        """
+        regex = re.compile(pattern)
+        for key, entry in self.stages.items():
+            if not regex.fullmatch(key) or not isinstance(entry, dict) or entry.get("fp") != fp:
+                continue
+            files = [str(f) for f in entry.get("files") or []]
+            if files and all(os.path.exists(f) for f in files):
+                return entry
+        return None
 
 
 class _RunLock:
@@ -346,6 +450,79 @@ class _Pipeline:
         self.renders: dict[int, dict[str, Any]] = {}
         self.gate_results: dict[int, dict[str, Any]] = {}
         self.max_passes = 1
+
+    @classmethod
+    def for_run_dir(
+        cls,
+        run_dir: str | os.PathLike[str],
+        *,
+        director: str | None = None,
+        progress: Progress | None = None,
+    ) -> _Pipeline:
+        """A pipeline for an existing run dir (``rushcut refine``): no probe, no hashing.
+
+        Inputs, director, editor and name come from ``state.json`` (``config``),
+        else ``report.json``; the profile from ``profile.resolved.yaml``. The
+        caller takes the run lock and loads ``state`` / ``analysis``.
+        """
+        from ..profile import load_profile
+
+        root = Path(run_dir)
+        state = _read_json(root / "state.json")
+        if not isinstance(state, dict) or state.get("schema") != STATE_SCHEMA:
+            raise RunError(f"{root} is not a rushcut run directory (no state.json from rushcut run)")
+        report = _read_json(root / "report.json")
+        report = report if isinstance(report, dict) else {}
+        run_block: dict[str, Any] = report["run"] if isinstance(report.get("run"), dict) else {}
+        config: dict[str, Any] = state["config"] if isinstance(state.get("config"), dict) else {}
+        inputs: list[tuple[str, str | None]]
+        if config.get("inputs"):
+            inputs = [(str(p), str(r)) for p, r in config["inputs"]]
+        else:
+            inputs = [(str(i.get("path")), str(i.get("role") or "main")) for i in run_block.get("inputs") or []]
+        if not inputs:
+            raise RunError(f"{root}: cannot tell the run's inputs (state.json has no config)")
+        profile_path = root / "profile.resolved.yaml"
+        try:
+            profile = load_profile(profile_path)
+        except (OSError, ValueError) as exc:
+            raise RunError(f"{profile_path}: {exc}") from exc
+        director_block: dict[str, Any] = (
+            run_block["director"] if isinstance(run_block.get("director"), dict) else {}
+        )
+        profile_block: dict[str, Any] = run_block["profile"] if isinstance(run_block.get("profile"), dict) else {}
+        self = cls.__new__(cls)
+        self.inputs = inputs
+        self.editor = str(config.get("editor") or run_block.get("editor") or "ffmpeg")
+        self.profile = profile
+        source = config.get("profile_source") or profile_block.get("source")
+        self.profile_source = str(source) if source else None
+        self.profile_map = profile.model_dump(by_alias=True, mode="json")
+        self.director_spec = str(director or config.get("director") or director_block.get("spec") or DEFAULT_DIRECTOR)
+        self.dry_run = bool(config.get("dry_run", run_block.get("dry_run", False)))
+        self.no_cache = False
+        self.transcript_arg = None
+        self.max_refine_passes = 0
+        self.seed = config.get("seed")
+        self.identity = dict(state.get("identity") or {})
+        self.name = str(config.get("name") or run_block.get("name") or _slug(Path(inputs[0][0]).stem))
+        self.run_dir = root
+        self.out_dir = root / "out"
+        self.work_dir = root / "work"
+        self.progress = progress
+        self.log = _Log(root / "log.jsonl", progress)
+        self.warnings = []
+        self.stage_status = {}
+        self._director = None
+        self._caps = None
+        self.analysis = {}
+        self.analysis_fp = ""
+        self.edits = {}
+        self.edit_fps = {}
+        self.renders = {}
+        self.gate_results = {}
+        self.max_passes = 1
+        return self
 
     # ---------------------------------------------------------- plumbing
 
@@ -570,6 +747,17 @@ class _Pipeline:
                 segments.append({"source": src, "in": -1e9, "out": -1e9 + (seg["out"] - seg["in"])})
         return remap_words(words, segments)
 
+    def _stage_entry(self, version: int, step: str, fp: str) -> dict[str, Any] | None:
+        """This version's finished step, else an earlier version's with the same inputs."""
+        key = f"render.v{version}.{step}"
+        entry = self.state.hit(key, fp)
+        if entry is not None:
+            return entry
+        entry = self.state.reuse(rf"render\.v\d+\.{re.escape(step)}", fp)
+        if entry is not None:
+            entry = self.state.record(key, fp, files=list(entry.get("files") or []), reused=True)
+        return entry
+
     def render_version(self, version: int) -> dict[str, Any]:
         from ..analysis.captions import burn_captions, generate_captions
         from ..analysis.loudness import master_audio
@@ -581,19 +769,20 @@ class _Pipeline:
         applied: list[str] = []
         files: dict[str, Any] = {}
         ran: list[str] = []
+        reused: list[str] = []
         started = self._begin("render", version)
 
         # 1. timeline
         timeline_fp = _fp("timeline", _render_view(edit), self.editor)
         timeline_path = vdir / "timeline.mp4"
-        key = f"render.v{version}.timeline"
-        if self.state.hit(key, timeline_fp) is None:
+        entry = self._stage_entry(version, "timeline", timeline_fp)
+        if entry is None:
             result = apply_edit(edit, str(timeline_path), backend="ffmpeg")
             if not result.get("ok"):
                 field = result.get("field")
                 where = f"{field}: " if field else ""
                 raise RunError(f"render v{version}: apply_timeline failed: {where}{result.get('error') or result}")
-            self.state.record(key, timeline_fp, files=[str(timeline_path)])
+            self.state.record(f"render.v{version}.timeline", timeline_fp, files=[str(timeline_path)])
             ran.append("timeline")
             self.log.event(
                 "render",
@@ -602,6 +791,10 @@ class _Pipeline:
                 path=str(timeline_path),
                 percent=self._percent("render.timeline", version),
             )
+        else:
+            timeline_path = Path(entry["files"][0])
+            if entry.get("reused"):
+                reused.append("timeline")
         current = timeline_path
         current_fp = timeline_fp
 
@@ -616,15 +809,16 @@ class _Pipeline:
                 )
             else:
                 cap_fp = _fp("captions", current_fp, cap_cfg, words)
-                key = f"render.v{version}.captions"
                 srt = vdir / f"{self.name}.srt"
                 ass = vdir / f"{self.name}.ass"
                 burn = cap_cfg.get("burn", True) is not False
                 burned = vdir / "captioned.mp4"
                 need = [str(srt), str(ass)] + ([str(burned)] if burn else [])
-                if self.state.hit(key, cap_fp) is None:
+                entry = self._stage_entry(version, "captions", cap_fp)
+                if entry is None:
                     kwargs = {k: cap_cfg[k] for k in _CAPTION_KWARGS if k in cap_cfg}
-                    style = str(kwargs.pop("style", "default") or "default")
+                    kwargs.pop("style", None)
+                    style = caption_style(cap_cfg)
                     caps = generate_captions(
                         None, None, words, str(vdir), style, True, stem=self.name, **kwargs
                     )
@@ -634,7 +828,7 @@ class _Pipeline:
                         burned_res = burn_captions(str(current), str(caps["ass_path"]), str(burned))
                         if not burned_res.get("ok"):
                             raise RunError(f"burn captions v{version}: {burned_res.get('error')}")
-                    self.state.record(key, cap_fp, files=need)
+                    self.state.record(f"render.v{version}.captions", cap_fp, files=need)
                     ran.append("captions")
                     self.log.event(
                         "render",
@@ -643,6 +837,13 @@ class _Pipeline:
                         cues=caps.get("cue_count"),
                         percent=self._percent("render.captions", version),
                     )
+                else:
+                    got = [Path(f) for f in entry.get("files") or []]
+                    srt, ass = got[0], got[1]
+                    if burn and len(got) > 2:
+                        burned = got[2]
+                    if entry.get("reused"):
+                        reused.append("captions")
                 files["srt"] = str(srt)
                 files["ass"] = str(ass)
                 applied.append("captions")
@@ -656,9 +857,9 @@ class _Pipeline:
         if audio_cfg.get("master", True) is not False and has_audio:
             loud = self.profile.quality.loudness
             master_fp = _fp("master", current_fp, loud.target_lufs, loud.true_peak_limit)
-            key = f"render.v{version}.audio"
             mastered = vdir / "mastered.mp4"
-            if self.state.hit(key, master_fp) is None:
+            entry = self._stage_entry(version, "audio", master_fp)
+            if entry is None:
                 res = master_audio(
                     str(current),
                     output_path=str(mastered),
@@ -669,11 +870,15 @@ class _Pipeline:
                     self.warn(f"master_audio v{version}: {res.get('error')}; shipping unmastered audio")
                     mastered = Path("")
                 else:
-                    self.state.record(key, master_fp, files=[str(mastered)])
+                    self.state.record(f"render.v{version}.audio", master_fp, files=[str(mastered)])
                     ran.append("audio")
                     self.log.event(
                         "render", "audio", version=version, percent=self._percent("render.audio", version)
                     )
+            else:
+                mastered = Path(entry["files"][0])
+                if entry.get("reused"):
+                    reused.append("audio")
             if str(mastered):
                 current = mastered
                 current_fp = master_fp
@@ -681,7 +886,7 @@ class _Pipeline:
 
         if (edit.get("chapters")):
             applied.append("chapters")
-        render = {"final": str(current), "fp": current_fp, "applied": applied, **files}
+        render = {"final": str(current), "fp": current_fp, "applied": applied, "ran": ran, **files}
         self.renders[version] = render
         self._end(
             "render",
@@ -690,6 +895,7 @@ class _Pipeline:
             version=version,
             output=str(current),
             steps=ran or None,
+            reused=reused or None,
         )
         return render
 
@@ -788,6 +994,10 @@ class _Pipeline:
     def refine(self, version: int, feedback: dict[str, Any]) -> int:
         """Ask the director for version+1 from the gate feedback. Returns it."""
         nxt = version + 1
+        # Versions made by `rushcut refine` are never overwritten by the run's loop.
+        taken = {int(h.get("version") or 0) for h in self.state.data.get("refine_history") or []}
+        while nxt in taken:
+            nxt += 1
         prev = self.edits[version]
         fb = {
             "prompt": "",
@@ -817,33 +1027,132 @@ class _Pipeline:
         return nxt
 
     def deliver(self, version: int) -> dict[str, Any]:
-        """Copy the shipped version into out/, then thumbnails, chapters, exports."""
-        from ..render.sidecar import write_sidecar
+        """Thumbnails, chapters and exports for ``version``, then sync ``out/``.
+
+        Everything is built under ``work/v<N>/deliver/`` (reused when an
+        earlier version had the same render and edit), then copied into
+        ``out/``. A file in ``out/`` whose bytes would not change is left
+        alone, so its mtime shows it was not re-rendered.
+        """
         from ..tools import export_timeline
 
         render = self.renders[version]
         edit = self.edits[version]
-        self.out_dir.mkdir(parents=True, exist_ok=True)
         thumb_cfg = self.profile_map.get("thumbnail")
         if thumb_cfg is None:
             thumb_cfg = self.profile_map.get("thumbnails")
         exports = [str(x).strip().lower() for x in (self.profile_map.get("exports") or [])]
-        fp = _fp("deliver", render.get("fp"), version, thumb_cfg, exports, edit.get("chapters"))
+        fp = _fp("deliver", render.get("fp"), _render_view(edit), thumb_cfg, exports, edit.get("chapters"))
         started = self._begin("deliver", version)
-        outputs: dict[str, Any] = {}
-        hit = self.state.hit("deliver", fp)
-        if hit is not None and isinstance(hit.get("outputs"), dict):
-            self._end("deliver", started, "skipped", version=version)
-            return dict(hit["outputs"])
+        key = f"deliver.v{version}"
+        stage = self.work_dir / f"v{version}" / "deliver"
+        staged: dict[str, Any] | None = None
+        entry = self.state.hit(key, fp) or self.state.reuse(r"deliver\.v\d+", fp)
+        if entry is not None and isinstance(entry.get("staged"), dict):
+            staged = dict(entry["staged"])
+            built = False
+        else:
+            built = True
+            if stage.exists():
+                shutil.rmtree(stage, ignore_errors=True)
+            stage.mkdir(parents=True, exist_ok=True)
+            staged = {}
+            if edit.get("chapters"):
+                res = export_timeline(str(stage / f"{self.name}.chapters.txt"), "chapters.txt", timeline=edit)
+                if res.get("ok"):
+                    staged["chapters"] = res.get("path")
+                else:
+                    self.warn(f"chapters export: {res.get('error')}")
+            if thumb_cfg is not False:
+                staged.update(self._thumbnails(str(render["final"]), thumb_cfg, stage))
+            exported: dict[str, str] = {}
+            for fmt in exports:
+                if fmt in {"mp4", "srt", "edit_json", "edit.json", "chapters", "chapters.txt"}:
+                    continue
+                if fmt in _TIMELINE_EXPORTS:
+                    res = export_timeline(str(stage / f"{self.name}.{fmt}"), fmt, timeline=edit)
+                    if res.get("ok"):
+                        exported[fmt] = str(res.get("path"))
+                    else:
+                        self.warn(f"export {fmt}: {res.get('error')}")
+                else:
+                    self.warn(f"export {fmt!r} is not supported by rushcut run")
+            if exported:
+                staged["exports"] = exported
+        files = [p for p in _flat_paths(staged)]
+        self.state.record(key, fp, files=files, staged=staged)
 
-        for stale in self.out_dir.iterdir():
-            if stale.is_file():
-                stale.unlink()
-            elif stale.is_dir():
-                shutil.rmtree(stale, ignore_errors=True)
+        outputs, changed = self._sync_out(version, render, edit, staged)
+        if "srt" in exports and "srt" not in outputs:
+            self.warn("exports lists srt but no captions were made")
+        if {"chapters", "chapters.txt"} & set(exports) and "chapters" not in outputs:
+            self.warn("exports lists chapters but the edit has none")
+        self.state.data["delivered"] = {"version": version, "changed": changed}
+        self.state.save()
+        status = "done" if built or changed else "skipped"
+        self._end("deliver", started, status, version=version, changed=changed or None)
+        return outputs
+
+    def _sync_out(
+        self,
+        version: int,
+        render: dict[str, Any],
+        edit: dict[str, Any],
+        staged: dict[str, Any],
+    ) -> tuple[dict[str, Any], list[str]]:
+        """Copy the version's files into ``out/``; return (outputs, changed names)."""
+        from ..render.sidecar import write_sidecar
+
+        self.out_dir.mkdir(parents=True, exist_ok=True)
+        plan: dict[str, str] = {}
+        outputs: dict[str, Any] = {}
         final = self.out_dir / f"{self.name}.mp4"
-        shutil.copy2(render["final"], final)
+        plan[final.name] = str(render["final"])
         outputs["render"] = str(final)
+        for kind in ("srt", "ass"):
+            if render.get(kind) and os.path.isfile(render[kind]):
+                dest = self.out_dir / f"{self.name}.{kind}"
+                plan[dest.name] = str(render[kind])
+                outputs[kind] = str(dest)
+        if staged.get("chapters"):
+            dest = self.out_dir / Path(staged["chapters"]).name
+            plan[dest.name] = str(staged["chapters"])
+            outputs["chapters"] = str(dest)
+        if staged.get("thumbnails"):
+            thumbs = []
+            for src in staged["thumbnails"]:
+                rel = f"thumbnails/{Path(src).name}"
+                plan[rel] = str(src)
+                thumbs.append(str(self.out_dir / rel))
+            outputs["thumbnails"] = thumbs
+        if staged.get("thumbnail"):
+            plan["thumbnail.png"] = str(staged["thumbnail"])
+            outputs["thumbnail"] = str(self.out_dir / "thumbnail.png")
+        if isinstance(staged.get("exports"), dict) and staged["exports"]:
+            exported = {}
+            for fmt, src in staged["exports"].items():
+                dest = self.out_dir / Path(src).name
+                plan[dest.name] = str(src)
+                exported[fmt] = str(dest)
+            outputs["exports"] = exported
+
+        changed: list[str] = []
+        sidecar_name = f"{final.name}.edit.json"
+        keep = set(plan) | {sidecar_name}
+        for path in sorted(self.out_dir.rglob("*"), reverse=True):
+            rel = path.relative_to(self.out_dir).as_posix()
+            if path.is_file() and rel not in keep:
+                path.unlink()
+                changed.append(rel)
+            elif path.is_dir() and not any(path.iterdir()):
+                path.rmdir()
+        for rel, src in plan.items():
+            if _copy_if_changed(src, self.out_dir / rel):
+                changed.append(rel)
+
+        sidecar_path = self.out_dir / sidecar_name
+        before = sidecar_path.read_bytes() if sidecar_path.is_file() else None
+        before_stat = sidecar_path.stat() if before is not None else None
         sidecar = write_sidecar(
             str(final),
             {"length_seconds": None, "template": "rushcut run"},
@@ -852,45 +1161,15 @@ class _Pipeline:
         )
         if sidecar.get("sidecar_path"):
             outputs["edit_json"] = sidecar["sidecar_path"]
-        for kind in ("srt", "ass"):
-            if render.get(kind) and os.path.isfile(render[kind]):
-                dest = self.out_dir / f"{self.name}.{kind}"
-                shutil.copy2(render[kind], dest)
-                outputs[kind] = str(dest)
-        if edit.get("chapters"):
-            res = export_timeline(str(self.out_dir / f"{self.name}.chapters.txt"), "chapters.txt", timeline=edit)
-            if res.get("ok"):
-                outputs["chapters"] = res.get("path")
+            if before is not None and before_stat is not None and _same_sidecar(before, sidecar_path.read_bytes()):
+                # Only written_at differs: keep the old file and its mtime.
+                sidecar_path.write_bytes(before)
+                os.utime(sidecar_path, ns=(before_stat.st_atime_ns, before_stat.st_mtime_ns))
             else:
-                self.warn(f"chapters export: {res.get('error')}")
+                changed.append(sidecar_name)
+        return outputs, sorted(set(changed))
 
-        if thumb_cfg is not False:
-            outputs.update(self._thumbnails(str(final), thumb_cfg))
-
-        exported: dict[str, str] = {}
-        for fmt in exports:
-            if fmt in {"mp4", "srt", "edit_json", "edit.json", "chapters", "chapters.txt"}:
-                continue
-            if fmt in _TIMELINE_EXPORTS:
-                res = export_timeline(str(self.out_dir / f"{self.name}.{fmt}"), fmt, timeline=edit)
-                if res.get("ok"):
-                    exported[fmt] = str(res.get("path"))
-                else:
-                    self.warn(f"export {fmt}: {res.get('error')}")
-            else:
-                self.warn(f"export {fmt!r} is not supported by rushcut run")
-        if exported:
-            outputs["exports"] = exported
-        if "srt" in exports and "srt" not in outputs:
-            self.warn("exports lists srt but no captions were made")
-        if {"chapters", "chapters.txt"} & set(exports) and "chapters" not in outputs:
-            self.warn("exports lists chapters but the edit has none")
-        files = [str(final)] + [v for k, v in outputs.items() if isinstance(v, str)]
-        self.state.record("deliver", fp, files=files, outputs=outputs)
-        self._end("deliver", started, "done", version=version)
-        return outputs
-
-    def _thumbnails(self, media: str, cfg: Any) -> dict[str, Any]:
+    def _thumbnails(self, media: str, cfg: Any, dest_dir: Path) -> dict[str, Any]:
         from ..analysis.thumbnails import pick_thumbnail_frames
         from ..edit.frames import compose_thumbnail
 
@@ -899,7 +1178,7 @@ class _Pipeline:
             count = max(1, min(12, int(cfg_map.get("count") or 3)))
         except (TypeError, ValueError):
             count = 3
-        thumb_dir = self.out_dir / "thumbnails"
+        thumb_dir = dest_dir / "thumbnails"
         picked = pick_thumbnail_frames(media, count, output_dir=str(thumb_dir), min_gap_seconds=1.0)
         if not picked.get("ok"):
             self.warn(f"thumbnails: {picked.get('error')}")
@@ -915,13 +1194,13 @@ class _Pipeline:
             size = str(cfg_map.get("size") or "1280x720")
             res = compose_thumbnail(
                 frames if len(frames) > 1 else frames[0],
-                str(self.out_dir / "thumbnail.png"),
+                str(dest_dir / "thumbnail.png"),
                 layout="split" if layout == "split" else "single",
                 texts=texts,
                 size=size,
             )
             if res.get("ok"):
-                out["thumbnail"] = str(self.out_dir / "thumbnail.png")
+                out["thumbnail"] = str(dest_dir / "thumbnail.png")
             else:
                 self.warn(f"compose_thumbnail: {res.get('error')}")
         return out
@@ -958,7 +1237,8 @@ class _Pipeline:
 
     # ------------------------------------------------------------- run
 
-    def write_profile(self) -> None:
+    def write_profile(self, *, version: int | None = None, note: str | None = None) -> str:
+        """Write ``profile.resolved.yaml``; with ``version`` also ``work/v<N>/profile.yaml``."""
         try:
             import yaml
         except ImportError as exc:  # pragma: no cover - pyyaml is a dependency
@@ -966,8 +1246,27 @@ class _Pipeline:
         header = "# Resolved edit profile for this run (defaults filled in).\n"
         if self.profile_source:
             header += f"# Source: {self.profile_source}\n"
-        text = yaml.safe_dump(self.profile_map, sort_keys=False, allow_unicode=True)
-        (self.run_dir / "profile.resolved.yaml").write_text(header + text, encoding="utf-8")
+        if version is not None:
+            header += f"# Version: v{version}" + (f" ({note})" if note else "") + "\n"
+        text = header + yaml.safe_dump(self.profile_map, sort_keys=False, allow_unicode=True)
+        (self.run_dir / "profile.resolved.yaml").write_text(text, encoding="utf-8")
+        if version is not None:
+            snap = self.work_dir / f"v{version}" / "profile.yaml"
+            snap.parent.mkdir(parents=True, exist_ok=True)
+            snap.write_text(text, encoding="utf-8")
+        return text
+
+    def config(self) -> dict[str, Any]:
+        """What `rushcut refine` needs to pick this run up again."""
+        return {
+            "inputs": [[path, role] for path, role in self.inputs],
+            "director": self.director_spec,
+            "editor": self.editor,
+            "name": self.name,
+            "dry_run": self.dry_run,
+            "seed": self.seed,
+            "profile_source": self.profile_source,
+        }
 
     def execute(self) -> dict[str, Any]:
         from ..output_policy import check_output_path
@@ -979,6 +1278,7 @@ class _Pipeline:
         with _RunLock(self.run_dir):
             self.state = _State(self.run_dir / "state.json", fresh=self.no_cache)
             self.state.data["identity"] = self.identity
+            self.state.data["config"] = self.config()
             self.state.save()
             started_at = _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds")
             self.log.event(
@@ -1074,6 +1374,8 @@ class _Pipeline:
             (best.get("x-run") or {}).get("applied_features") or []
         )
         _write_json(self.run_dir / "edit.json", shipped_edit)
+        self.state.data["current"] = shipped
+        self.state.save()
         return self._finish(best, shipped, outputs, refine_info, started_at)
 
     # ------------------------------------------------------------ report
@@ -1102,10 +1404,14 @@ class _Pipeline:
         outputs: dict[str, Any],
         refine_info: dict[str, Any] | None,
         started_at: str,
+        *,
+        title: str = "rushcut run",
+        last_refine: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         from ..quality import format_report, write_report
 
         status, code = self._status(best)
+        history = list(self.state.data.get("refine_history") or [])
         report_path = self.run_dir / "report.json"
         write_report(best, report_path)
         payload = _read_json(report_path) or {}
@@ -1157,12 +1463,14 @@ class _Pipeline:
                 },
                 "outputs": outputs,
                 "refine": refine_info,
+                "refine_history": history,
+                "last_refine": last_refine,
                 "warnings": list(self.warnings),
             }
         )
         _write_json(report_path, payload)
         lines = [
-            f"# rushcut run: {status} (exit {code})",
+            f"# {title}: {status} (exit {code})",
             "",
             f"- run dir: `{self.run_dir}`",
             f"- profile: {self.profile.id or self.profile_source or 'inline'}",
@@ -1171,10 +1479,15 @@ class _Pipeline:
         ]
         if refine_info:
             lines.append(
-                f"- refine: {refine_info['attempts']} attempt(s), stop: {refine_info['stop_reason']}"
+                f"- auto-refine (run): {refine_info['attempts']} attempt(s), stop: {refine_info['stop_reason']}"
             )
         for warning in self.warnings:
             lines.append(f"- warning: {warning}")
+        if last_refine:
+            lines += ["", f"## Last refine: {last_refine.get('title')}", ""]
+            lines += [f"- {line}" for line in last_refine.get("summary") or []]
+        if history:
+            lines += _history_table(history, current=shipped)
         lines += ["", "```text", format_report(best).rstrip(), "```", ""]
         (self.run_dir / "report.md").write_text("\n".join(lines), encoding="utf-8")
         self.log.event("run", "done", status=status, exit_code=code, percent=100.0)
@@ -1190,6 +1503,8 @@ class _Pipeline:
             "outputs": outputs,
             "gate": gate_summary,
             "refine": refine_info,
+            "refine_history": history,
+            "last_refine": last_refine,
             "stages": self.stage_status,
             "warnings": list(self.warnings),
         }

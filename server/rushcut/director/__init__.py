@@ -26,6 +26,7 @@ from .schemas import (
     capabilities_schema,
     feedback_schema,
     quality_score_schema,
+    validate_feedback,
 )
 
 __all__ = [
@@ -46,4 +47,5 @@ __all__ = [
     "list_directors",
     "load_director",
     "quality_score_schema",
+    "validate_feedback",
 ]

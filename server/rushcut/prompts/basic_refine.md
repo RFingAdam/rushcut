@@ -18,7 +18,7 @@ Return **only** a JSON object matching `rushcut.edit/v1` with a non-empty
 | `{{source}}` | Primary media path |
 | `{{duration_seconds}}` | Source duration in seconds |
 | `{{edit}}` | Current edit.json |
-| `{{feedback}}` | `{prompt, hints, gate_report}` as JSON |
+| `{{feedback}}` | `{prompt, hints, gate_report, checks, clip}` as JSON. `clip` (and `drop=` hints) name segments by position: `c1` is the first segment |
 
 ## Intent
 
