@@ -81,6 +81,13 @@ Re-running resumes (finished stages are skipped). `rushcut check` re-gates
 a run directory. Options, layout, cache and resume:
 [docs/RUNS.md](docs/RUNS.md).
 
+Shorts profiles run the same way (`--profile podcast_short`), with one
+limit today: a run renders one file, so the three windows `podcast_short`
+asks for play back to back and that file fails the profile's own 45 s
+Shorts cap. That is why the example above is long-form. For Shorts, use a
+copy of the profile with `count: 1` in `outputs` per run until
+multi-output runs land ([Limits](docs/RUNS.md#limits)).
+
 Then refine the finished run. Each refine writes `edit.v{N+1}.json` and a
 `diff.vN-v{N+1}.json`, re-renders only the steps whose inputs changed
 (analysis and planning are never redone), gates the new version and lists
@@ -172,6 +179,7 @@ DIRECTOR_EDITOR=ffmpeg python -c "from rushcut.tools import ping; print(ping())"
 Run the server (stdio; your MCP client normally starts it for you):
 
 ```bash
+# needs: an MCP client on stdin (not run in CI)
 DIRECTOR_EDITOR=ffmpeg rushcut-mcp      # or: python -m rushcut
 ```
 
@@ -188,6 +196,7 @@ the venv). Use absolute paths. Replace `/path/to/rushcut` with your clone.
 **Claude Code** (CLI):
 
 ```bash
+# needs: the Claude Code CLI (not run in CI)
 claude mcp add rushcut --env DIRECTOR_EDITOR=ffmpeg -- /path/to/rushcut/server/.venv/bin/python -m rushcut
 # Windows: ... -- C:\path\to\rushcut\server\.venv\Scripts\python.exe -m rushcut
 ```
@@ -292,7 +301,8 @@ rushcut profile validate edit_profile.yaml
 ```
 
 Exit `0` if the gate passes, `2` if a failing check remains, `1` on usage or
-I/O errors. `--mode strict|warn|off` overrides `quality.gate` in the profile.
+I/O errors (`--parity` exits `1` when the comparison fails).
+`--mode strict|warn|off` overrides `quality.gate` in the profile.
 `--json` prints the full report. Each run writes `report.json` and `report.md`
 next to the target (every check, director score and reason, pass/fail, version).
 

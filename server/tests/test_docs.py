@@ -151,3 +151,119 @@ def test_sample_generator_is_tracked_not_clips():
     files = [line for line in tracked.splitlines() if line]
     assert "examples/media/make_samples.py" in files
     assert not any(name.endswith((".mp4", ".mkv", ".wav", ".webm", ".mov")) for name in files)
+
+
+# ----------------------------------------------------------------- reference drift
+
+_ROW = re.compile(r"^\|\s*`([^`]+)`\s*\|\s*([^|]*?)\s*\|", re.MULTILINE)
+
+
+def _model_fields(model: type, prefix: str = "") -> list[tuple[str, object]]:
+    """Every documented path in the profile model with its default (``required`` if none)."""
+    import types
+    import typing
+
+    from pydantic import BaseModel
+
+    def submodel(annotation: object) -> tuple[type | None, bool]:
+        origin = typing.get_origin(annotation)
+        if origin in (list, typing.List):
+            inner, _ = submodel(typing.get_args(annotation)[0])
+            return inner, True
+        if origin in (typing.Union, types.UnionType):
+            for arg in typing.get_args(annotation):
+                found, is_list = submodel(arg)
+                if found is not None:
+                    return found, is_list
+            return None, False
+        if isinstance(annotation, type) and issubclass(annotation, BaseModel):
+            return annotation, False
+        return None, False
+
+    rows: list[tuple[str, object]] = []
+    for name, info in model.model_fields.items():
+        path = prefix + (info.alias or name)
+        sub, is_list = submodel(info.annotation)
+        if info.is_required():
+            default: object = "required"
+        elif info.default_factory is not None:
+            default = info.default_factory()
+        else:
+            default = info.default
+        if sub is not None and isinstance(default, BaseModel):
+            rows.extend(_model_fields(sub, path + "."))  # always-present section
+            continue
+        rows.append((path, default))
+        if sub is not None:
+            rows.extend(_model_fields(sub, path + ("[]." if is_list else ".")))
+    return rows
+
+
+def test_profiles_md_lists_every_model_field_with_its_default():
+    import yaml
+
+    from rushcut.profile.model import EditProfile
+
+    text = (REPO / "docs" / "PROFILES.md").read_text(encoding="utf-8")
+    section = text[text.index("## Fields the validator models") : text.index("## Keys read by")]
+    documented: dict[str, str] = {}
+    for field, cell in _ROW.findall(section):
+        documented[field] = cell
+    problems: list[str] = []
+    for path, default in _model_fields(EditProfile):
+        cell = documented.get(path)
+        if cell is None:
+            problems.append(f"{path}: missing (default {default!r})")
+            continue
+        shown = re.search(r"`([^`]*)`", cell)
+        value = shown.group(1) if shown else cell
+        parsed = value if value == "required" else yaml.safe_load(value)
+        if isinstance(default, (int, float)) and not isinstance(default, bool):
+            ok = isinstance(parsed, (int, float)) and float(parsed) == float(default)
+        else:
+            ok = parsed == default
+        if not ok:
+            problems.append(f"{path}: docs say {value!r}, model default is {default!r}")
+    extra = sorted(set(documented) - {p for p, _ in _model_fields(EditProfile)})
+    assert not problems, "\n".join(problems)
+    assert not extra, f"rows for fields the model does not have: {extra}"
+
+
+def test_prompts_md_variables_match_basic_director():
+    from rushcut.directors.basic import BasicDirector
+    from rushcut.prompts import load_prompt
+
+    plan_vars = set(
+        BasicDirector()._template_vars(
+            {}, {}, {}, source="x.mp4", duration=1.0, mode="longform", seed=0, target=1.0
+        )
+    )
+    refine_vars = plan_vars | {"edit", "feedback"}
+    text = (REPO / "docs" / "PROMPTS.md").read_text(encoding="utf-8")
+    table = re.findall(r"^\| `\{\{(\w+)\}\}` \| (yes|no) \| (yes|no) \|", text, re.MULTILINE)
+    assert {name for name, plan, _ in table if plan == "yes"} == plan_vars
+    assert {name for name, _, refine in table if refine == "yes"} == refine_vars
+    for name, allowed in (("basic_plan.md", plan_vars), ("basic_refine.md", refine_vars)):
+        used = set(re.findall(r"\{\{(\w+)\}\}", load_prompt(name)))
+        assert used <= allowed, (name, used - allowed)
+
+
+def test_directors_md_inlines_the_minimal_director():
+    source = (REPO / "examples" / "directors" / "minimal_director.py").read_text(encoding="utf-8")
+    text = (REPO / "docs" / "DIRECTORS.md").read_text(encoding="utf-8")
+    assert "```python\n" + source + "```" in text
+    assert len(source.splitlines()) <= 55
+
+
+def test_gallery_profiles_are_commented():
+    for stem in GALLERY_IDS:
+        lines = (PROFILES / f"{stem}.yaml").read_text(encoding="utf-8").splitlines()
+        assert lines[0].startswith("# "), f"{stem}: start with a comment that says what it is for"
+        assert sum("#" in line for line in lines) >= 3, f"{stem}: comment the sections"
+
+
+def test_skill_prefers_run_and_refine_tools():
+    text = (REPO / "skills" / "rushcut" / "SKILL.md").read_text(encoding="utf-8")
+    first_run = text.find("run_edit")
+    assert 0 <= first_run < text.find("apply_timeline"), "run_edit must come before the single tools"
+    assert "refine_edit" in text and "run_status" in text
