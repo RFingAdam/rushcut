@@ -124,7 +124,9 @@ greater than 0.5 s) and trailing punctuation; each cue is extended
 before chunking. `mask_words` returns `masked_spans: [{start,end,word}]`
 for `bleep_spans`. `active_word=true` writes a karaoke-style `\\k` ASS
 preset (yellow active word). `initial_prompt` is forwarded to Whisper
-when the tool transcribes `path`.
+when the tool transcribes `path`. `size` overrides the preset's font
+size (the Python function and `rushcut run` / `rushcut refine` profiles;
+`captions.size`).
 
 ### 16:9 (`style="default"`)
 
@@ -139,6 +141,11 @@ when the tool transcribes `path`.
 - White fill, black outline 6, shadow 2
 - MarginV 160
 - Default chunking: 18 characters, 4 words, uppercase
+
+### Boxed (`style="boxed"`)
+
+- 16:9 like `default`, with an opaque box behind each cue (ASS
+  BorderStyle 3, semi-transparent black, padding 10, no shadow)
 
 ## Loop fades
 

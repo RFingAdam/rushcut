@@ -11,8 +11,8 @@ The only contract between a director and the renderer is `edit.json`
 
 `rushcut run` plans with a director end to end (default `basic`, or
 `--director NAME|python:pkg.mod:Class|exec:<command>`), renders, gates,
-and calls `refine` while the gate fails. See [RUNS.md](RUNS.md).
-`rushcut refine` (feedback on a finished run) is still coming (#21).
+and calls `refine` while the gate fails. `rushcut refine` calls `refine`
+with a user prompt and hints on a finished run. See [RUNS.md](RUNS.md).
 List directors with `rushcut directors` (the built-in `basic` director is
 installed), or plan with `load_director('basic')` yourself, render with
 `rushcut apply` / `apply_timeline`, and score with `rushcut check`. See
@@ -34,8 +34,16 @@ class Director(Protocol):
 `ctx` includes `run_dir` (and `workdir`) plus `inputs`: media **paths**. Never
 put file bytes, base64, or decoded PCM in `analysis` or `ctx`.
 
-`Feedback` is `{prompt, hints, gate_report}`. `gate_report` is the last
-`rushcut check` / `run_checks` report (that report shape exists today).
+`Feedback` is `{prompt, hints, gate_report}`, plus `clip` (the clip the
+prompt is about), `checks` (the failing gate checks) and `profile_changes`
+when `rushcut refine` sends them. `gate_report` is the last
+`rushcut check` / `run_checks` report. `hints` are structured edits:
+`start=+1.5s` / `end=-2s` move the in point of the first clip and the out
+point of the last (or of `clip`), `drop=c2` removes clips. Clip ids are
+1-based in segment order (`c1` is the first segment) unless a segment has
+its own `id`. `basic` applies `start` / `end` / `drop` exactly, without the
+LLM, even when one is configured. `captions.*` hints are profile changes
+the run applies itself; a director may ignore them.
 
 JSON Schemas ship in the package:
 

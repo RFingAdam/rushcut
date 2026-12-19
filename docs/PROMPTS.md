@@ -47,7 +47,7 @@ never file bytes.
 | `{{source}}` | yes | yes | primary media path |
 | `{{duration_seconds}}` | yes | yes | source duration in seconds |
 | `{{edit}}` | no | yes | current edit.json |
-| `{{feedback}}` | no | yes | `{prompt, hints, gate_report}` |
+| `{{feedback}}` | no | yes | `{prompt, hints, gate_report, checks, clip}`; `c1` is the first segment |
 
 The model must return **only** a JSON object matching `rushcut.edit/v1`
 with a non-empty `segments` array of `{source, in, out}` (source-file

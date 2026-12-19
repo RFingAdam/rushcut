@@ -25,10 +25,17 @@ failures). For long footage call it with `wait=false` and poll
 `run_status(job_id)`. Calling it again on the same inputs and profile
 resumes. Layout and options: `docs/RUNS.md`.
 
-`refine_edit` / `rushcut refine` (feedback on a finished run) is coming
-soon (#21); it is not registered yet. Until then, re-run with a changed
-profile, or fall back to the typical flow below: probe, decide in/out
-yourself, `apply_timeline` or file-level ops, render, then `check_output`.
+Then `refine_edit(run_dir, prompt?, clip?, hints?, sets?, undo?)` (CLI
+`rushcut refine`) changes the finished run without re-analyzing or
+re-planning: `hints` such as `start=+1.5s`, `end=-2s`, `drop=c2` (clips
+are `c1`, `c2`, ... in order) and `captions.size=+10%` are exact and need
+no LLM; `sets` change profile keys (`captions.preset=boxed`); a `prompt`
+needs an LLM director. It writes `edit.v<N+1>.json` and
+`diff.v<N>-v<N+1>.json`, re-renders only what changed, gates the new
+version (same exit codes) and lists the history in `report.md`.
+`undo=true` restores the previous version. If no director fits, fall back
+to the typical flow below: probe, decide in/out yourself,
+`apply_timeline` or file-level ops, render, then `check_output`.
 
 Gallery profiles: `examples/profiles/`. Field reference: `docs/PROFILES.md`.
 Director plug-in (`rushcut directors`, including `basic`):

@@ -28,9 +28,10 @@ LIVE_SUBCOMMANDS = {
     "directors",
     "fits-cap",
     "profile",
+    "refine",
     "run",
 }
-COMING_SOON_SUBCOMMANDS = {"refine"}
+COMING_SOON_SUBCOMMANDS: set[str] = set()
 FENCE = re.compile(r"```(?:bash|sh|shell)\n(.*?)```", re.DOTALL | re.IGNORECASE)
 RUSHCUT_LINE = re.compile(r"^(?:[A-Z_]+=\S+\s+)*rushcut\s+(\S+)")
 
@@ -138,7 +139,7 @@ def test_docs_live_commands_exist_on_main():
                     continue
                 live.add(sub)
     assert not invented, "\n".join(invented)
-    assert live >= {"profile", "apply", "check", "check-media", "run"}
+    assert live >= {"profile", "apply", "check", "check-media", "run", "refine"}
 
 
 def test_sample_generator_is_tracked_not_clips():

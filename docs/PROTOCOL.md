@@ -107,7 +107,7 @@ Python-only (not host RPC): `probe_media`, `detect_scenes`, `analyze_audio`,
 `add_music_bed`, `bleep_spans`, `insert_audio`, `replace_audio_span`,
 `loop_fades`, `master_audio`, `audio_cleanup`, `blur_media`, `compose_layout`,
 `track_circle`, `make_text_card`, `pick_frame`, `pick_thumbnail_frames`, `compose_thumbnail`, `frame_check`,
-`verify_output`, `export_review_pack`, `export_timeline`, `fits_cap`, `verify_sync`, `tape_audit`, `run_edit` / `run_status` (the `rushcut run` pipeline, [RUNS.md](RUNS.md)). Helpers `apply_crossfade` / `apply_ducking` /
+`verify_output`, `export_review_pack`, `export_timeline`, `fits_cap`, `verify_sync`, `tape_audit`, `run_edit` / `run_status` (the `rushcut run` pipeline) and `refine_edit` (`rushcut refine` on a run dir; [RUNS.md](RUNS.md)). Helpers `apply_crossfade` / `apply_ducking` /
 `apply_timeline` / `render_with_preset` compose the RPCs above. `apply_timeline`
 also renders an `edit.json` timeline (schema in [EDIT_JSON.md](EDIT_JSON.md)).
 The FFmpeg backend implements the same RPC names and encodes on `render.start`.
