@@ -20,6 +20,7 @@ def _build_parser() -> argparse.ArgumentParser:
             "`score-hook`, `verify-sync`, `tape-audit`, `check-media`, `check-loop`, `check-seams`, `snap-cuts`. Story: `list-story-formats`, "
             "`plan-story-edit`, `measure-pacing`, `fits-cap`. "
             "Review: `export-review-pack`. Render: `rushcut apply edit.json -o out.mp4`. "
+            "End to end: `rushcut run input.mp4 --profile ID|PATH`. "
             "Directors: `rushcut directors`. "
             "The MCP server is `rushcut-mcp` (or python -m rushcut with no args)."
         ),
@@ -347,6 +348,45 @@ def _build_parser() -> argparse.ArgumentParser:
         default=None,
         help="ffmpeg (default), vegas, or resolve",
     )
+
+    run_cmd = sub.add_parser(
+        "run",
+        help="End to end: analyze, plan with a director, render, gate, refine; writes runs/<date>_<name>/",
+    )
+    run_cmd.add_argument("inputs", nargs="*", help="Input media (first is the main input)")
+    run_cmd.add_argument(
+        "--input",
+        "-i",
+        action="append",
+        default=[],
+        dest="extra_inputs",
+        metavar="[ROLE=]PATH",
+        help="Another input, repeatable (e.g. --input mic=mic.wav). Roles also come from profile sources[]",
+    )
+    run_cmd.add_argument("--profile", "-p", required=True, help="Profile id or path (edit_profile.yaml)")
+    run_cmd.add_argument("--director", default=None, help="Director name or spec (default: profile director.provider, else basic)")
+    run_cmd.add_argument(
+        "--editor",
+        choices=["ffmpeg", "vegas", "resolve", "otio"],
+        default="ffmpeg",
+        help="ffmpeg renders (default); vegas/resolve build the timeline in the NLE; otio writes a .otio",
+    )
+    run_cmd.add_argument("--out", default=None, help="Parent folder for run dirs (default ./runs)")
+    run_cmd.add_argument("--run-dir", default=None, dest="run_dir", help="Exact run directory (resume or reuse)")
+    run_cmd.add_argument("--name", default=None, help="Run name (default: the main input's file name)")
+    run_cmd.add_argument("--dry-run", action="store_true", dest="dry_run", help="Write edit.json + report without rendering")
+    run_cmd.add_argument("--no-cache", action="store_true", dest="no_cache", help="Ignore the analysis cache and finished stages")
+    run_cmd.add_argument("--transcript", default=None, help="Transcript JSON (words) to use instead of Whisper")
+    run_cmd.add_argument(
+        "--max-refine-passes",
+        type=int,
+        default=None,
+        dest="max_refine_passes",
+        help="Override quality.max_refine_passes",
+    )
+    run_cmd.add_argument("--seed", type=int, default=None)
+    run_cmd.add_argument("--quiet", "-q", action="store_true", help="No per-stage progress on stderr")
+    run_cmd.add_argument("--json", action="store_true", dest="as_json", help="Print the run summary as JSON")
 
     directors = sub.add_parser(
         "directors",
@@ -769,6 +809,65 @@ def _cmd_apply(args: argparse.Namespace) -> int:
     return 1
 
 
+def _run_progress(event: dict[str, Any]) -> None:
+    stage = event.get("stage")
+    kind = event.get("event")
+    if kind == "warning":
+        print(f"rushcut run: warning: {event.get('message')}", file=sys.stderr)
+        return
+    if kind == "start" and stage == "run":
+        print(f"rushcut run: {event.get('run_dir')}", file=sys.stderr)
+        return
+    if kind in {"done", "skipped"} and stage != "run":
+        version = event.get("version")
+        tag = f" v{version}" if version is not None else ""
+        secs = event.get("seconds")
+        took = f" ({secs:.1f}s)" if isinstance(secs, (int, float)) else ""
+        print(f"  {stage}{tag}: {kind}{took}", file=sys.stderr)
+
+
+def _cmd_run(args: argparse.Namespace) -> int:
+    from .pipeline import run_edit
+
+    inputs = list(args.inputs or []) + list(args.extra_inputs or [])
+    if not inputs:
+        print("rushcut run: error: at least one input is required", file=sys.stderr)
+        return 1
+    result = run_edit(
+        inputs,
+        args.profile,
+        director=args.director,
+        editor=args.editor,
+        out=args.out,
+        run_dir=args.run_dir,
+        name=args.name,
+        dry_run=bool(args.dry_run),
+        no_cache=bool(args.no_cache),
+        transcript=args.transcript,
+        max_refine_passes=args.max_refine_passes,
+        seed=args.seed,
+        progress=None if args.quiet or args.as_json else _run_progress,
+    )
+    if args.as_json:
+        _print_json(result)
+    if not result.get("ok"):
+        print(f"rushcut run: error: {result.get('error')}", file=sys.stderr)
+        return 1
+    if not args.as_json:
+        gate = result.get("gate") or {}
+        print(f"{result.get('status')}: {result.get('run_dir')}")
+        render = (result.get("outputs") or {}).get("render")
+        if render:
+            print(f"  render: {render}")
+        print(f"  edit:   {result.get('edit_path')}")
+        print(f"  report: {result.get('report_md')}")
+        if gate.get("failures"):
+            print(f"  gate failures: {', '.join(str(x) for x in gate['failures'])}")
+        if gate.get("warnings"):
+            print(f"  gate warnings: {', '.join(str(x) for x in gate['warnings'])}")
+    return int(result.get("exit_code", 1))
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = _build_parser()
     args = parser.parse_args(argv)
@@ -791,6 +890,7 @@ def main(argv: list[str] | None = None) -> int:
         "plan-story-edit": _cmd_plan,
         "profile": _cmd_profile,
         "repair-media": _cmd_repair,
+        "run": _cmd_run,
         "score-hook": _cmd_score_hook,
         "snap-cuts": _cmd_snap_cuts,
         "stitch-session": _cmd_stitch,
