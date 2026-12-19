@@ -12,18 +12,23 @@ Call `list_editors` / `editor_info` / `editor_capabilities` if you are
 unsure what is connected. Call `ensure_host` before live VEGAS or Resolve
 edits.
 
-## Prefer `run_edit` / `refine_edit` (coming soon)
+## Prefer `run_edit`
 
-When `run_edit` / `refine_edit` and `rushcut run` / `rushcut refine` ship
-(issue #20), **prefer those** over
-assembling a cut from single tools. Pass the inputs, a profile id or path,
-and optional director / editor. Read the run dir they return (`edit.vN.json`,
-`out/`, `report.json`). Call `refine_edit` with the run dir and a prompt
-instead of re-planning from scratch.
+`run_edit(inputs, profile, director?, editor?)` (CLI `rushcut run`) does the
+whole flow: analyze, plan with a director (default `basic`), render,
+captions, audio master, quality gate, refine while it fails. **Prefer it**
+over assembling a cut from single tools. Pass the inputs (`mic=path` for a
+separate mic), a profile id or path, and optional director / editor. Read
+the run dir it returns (`edit.vN.json`, `out/`, `report.json`) and the
+`gate` summary (`exit_code` 0 passed, 2 shipped with warnings or
+failures). For long footage call it with `wait=false` and poll
+`run_status(job_id)`. Calling it again on the same inputs and profile
+resumes. Layout and options: `docs/RUNS.md`.
 
-Until those tools exist, fall back to the typical flow below: probe,
-decide in/out yourself, `apply_timeline` or file-level ops, render, then
-`check_output`. Do not call `run_edit` today — it is not registered.
+`refine_edit` / `rushcut refine` (feedback on a finished run) is coming
+soon (#21); it is not registered yet. Until then, re-run with a changed
+profile, or fall back to the typical flow below: probe, decide in/out
+yourself, `apply_timeline` or file-level ops, render, then `check_output`.
 
 Gallery profiles: `examples/profiles/`. Field reference: `docs/PROFILES.md`.
 Director plug-in (`rushcut directors`, including `basic`):

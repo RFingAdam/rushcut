@@ -61,24 +61,30 @@ Blackmagic Design. See [NOTICE](NOTICE).
 ## Automated edits
 
 Someone with a video and FFmpeg on PATH should get an edited file in
-minutes, then customize it with a profile. The one-command path is not
-on main yet.
-
-**Coming soon** (`rushcut run` / `rushcut refine`, issue #20). The
-director plug-in and built-in `basic` director are here; `rushcut
-directors` lists them:
+minutes, then customize it with a profile. `rushcut run` is that path:
+analyze (cached by content hash), plan with a director (built-in `basic`
+by default; `rushcut directors` lists them), render, caption, master
+audio, run the quality gate, let the director refine while it fails, and
+write everything into one run directory:
 
 ```bash
-# Coming soon (#20):
-# pip install rushcut-mcp
-# rushcut run input.mp4 --profile podcast_short
-# rushcut refine runs/2026-12-15_take --prompt "keep the second joke, drop the intro"
+# from a clone, after pip install -e . in server/
+rushcut run input.mp4 --profile vlog_longform
+rushcut run input.mp4 --input mic=mic.wav --profile examples/profiles/talking_head_clean.yaml --dry-run
 ```
 
-That run will write `runs/<date>_<name>/` with `edit.vN.json`, `out/`
+The run writes `runs/<date>_<name>/` with `edit.vN.json`, `out/`
 (renders, thumbnails, srt, chapters, exports), `report.json`,
-`report.md`, `log.jsonl`, and `profile.resolved.yaml`. `rushcut check`
-already understands that layout if you pass the directory as the target.
+`report.md`, `log.jsonl`, and `profile.resolved.yaml`. Exit `0` = gate
+passed, `2` = shipped with gate warnings or failures, `1` = error.
+Re-running resumes (finished stages are skipped). `rushcut check` re-gates
+a run directory. Options, layout, cache and resume:
+[docs/RUNS.md](docs/RUNS.md). Feedback on a finished run is next:
+
+```bash
+# Coming soon (#21):
+# rushcut refine runs/2026-12-15_take --prompt "keep the second joke, drop the intro"
+```
 
 **Today**, from a clone (the package is not on PyPI yet):
 
@@ -97,10 +103,13 @@ rushcut apply /tmp/rushcut-samples/talking_head.edit.json -o /tmp/rushcut-sample
 rushcut check-media /tmp/rushcut-samples/out.mp4
 rushcut check /tmp/rushcut-samples/out.mp4 --profile examples/profiles/podcast_short.yaml
 rushcut fits-cap '{"segments":[{"in":0,"out":0.8}]}' --max 2
+rushcut run /tmp/rushcut-samples/talking_head.mp4 --profile talking_head_clean --run-dir /tmp/rushcut-runs/take
 ```
 
 `make_samples.py` writes tiny lavfi clips (nothing large is committed).
-`apply` renders the companion `talking_head.edit.json`. `check` may exit
+`apply` renders the companion `talking_head.edit.json`. `run` plans,
+renders and gates the clip end to end (it exits `2` here: the profile
+requires captions and the sample has no transcript). `check` may exit
 `2` on a 0.8 s tone — loudness and required features are real gates;
 `--mode warn` reports without failing. Gallery profiles:
 [examples/profiles/](examples/profiles/). Field reference:
@@ -108,8 +117,9 @@ rushcut fits-cap '{"segments":[{"in":0,"out":0.8}]}' --max 2
 directors`, including `basic`): [docs/DIRECTORS.md](docs/DIRECTORS.md).
 Prompt templates: [docs/PROMPTS.md](docs/PROMPTS.md).
 
-MCP agents: prefer `run_edit` / `refine_edit` when they exist; until then
-fall back to the single tools in [skills/rushcut/SKILL.md](skills/rushcut/SKILL.md).
+MCP agents: prefer `run_edit` (and `run_status` for `wait=false` runs);
+`refine_edit` is coming with `rushcut refine`. The single tools are in
+[skills/rushcut/SKILL.md](skills/rushcut/SKILL.md).
 
 ## Backends
 
@@ -729,7 +739,8 @@ render with presets, ffprobe verification and sidecars; VEGAS dual-mode host
   listener to match the client transport.
 - More live NLE adapters (survey and candidates in
   [docs/EDITORS.md](docs/EDITORS.md)).
-- Full `rushcut run` / `rushcut refine` pipeline (#20) and the rest of
+- `rushcut refine` / `refine_edit` on a finished run (#21; `rushcut run`
+  and `run_edit` are in, see [docs/RUNS.md](docs/RUNS.md)) and the rest of
   the edit-profile schema (`extends`, built-in ids). Speech-boundary /
   required-features / source-preference checks are already in
   `rushcut check`. Directors plug in over the interface in

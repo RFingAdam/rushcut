@@ -7,9 +7,10 @@ when `director.model` is set **and** `RUSHCUT_LLM_MODEL` plus
 optional). Keys in YAML are rejected by `rushcut profile validate`
 (`*_key` / `*_token` / `*_secret`). The key is never logged or written.
 
-Until `rushcut run` (#20) lands, load `basic` yourself
-(`load_director('basic')` / `rushcut directors`), render with
-`rushcut apply`, and gate with `rushcut check`. See
+`rushcut run` loads `basic` (or the profile's `director.provider`) and
+uses these templates when the LLM path is on; see [RUNS.md](RUNS.md).
+To drive it yourself, `load_director('basic')` / `rushcut directors`,
+render with `rushcut apply`, and gate with `rushcut check`. See
 [DIRECTORS.md](DIRECTORS.md) and [the README](../README.md#automated-edits).
 
 ## What ships

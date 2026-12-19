@@ -9,11 +9,13 @@ The only contract between a director and the renderer is `edit.json`
 (`rushcut.edit/v1`). Vendor-private fields go under `x-<vendor>` keys;
 `apply_timeline` ignores them and the sidecar round-trips them.
 
-`rushcut run` / `rushcut refine` are still coming (#20). Until then, list
-directors with `rushcut directors` (the built-in `basic` director is
-installed), plan with `load_director('basic')` or write the cut yourself,
-and render with `rushcut apply` / `apply_timeline`. Score with
-`rushcut check`. See
+`rushcut run` plans with a director end to end (default `basic`, or
+`--director NAME|python:pkg.mod:Class|exec:<command>`), renders, gates,
+and calls `refine` while the gate fails. See [RUNS.md](RUNS.md).
+`rushcut refine` (feedback on a finished run) is still coming (#21).
+List directors with `rushcut directors` (the built-in `basic` director is
+installed), or plan with `load_director('basic')` yourself, render with
+`rushcut apply` / `apply_timeline`, and score with `rushcut check`. See
 [the README automated-edits section](../README.md#automated-edits).
 
 ## Python interface
