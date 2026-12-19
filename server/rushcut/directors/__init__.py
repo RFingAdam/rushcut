@@ -2,5 +2,6 @@
 from __future__ import annotations
 
 from .basic import BasicDirector
+from .hosted import HostedDirector
 
-__all__ = ["BasicDirector"]
+__all__ = ["BasicDirector", "HostedDirector"]
