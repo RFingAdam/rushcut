@@ -416,9 +416,17 @@ class _Pipeline:
         except (OSError, ValueError) as exc:
             raise RunError(f"profile: {exc}") from exc
         self.profile_map: dict[str, Any] = self.profile.model_dump(by_alias=True, mode="json")
-        director_cfg = self.profile_map.get("director")
-        provider = director_cfg.get("provider") if isinstance(director_cfg, dict) else None
-        self.director_spec = str(director or provider or DEFAULT_DIRECTOR)
+        if director:
+            self.director_spec = str(director)
+        else:
+            # A profile names an installed director only; python:/exec: specs
+            # from a shared profile file are refused (see director_spec_from_profile).
+            from ..director import DirectorError, director_spec_from_profile
+
+            try:
+                self.director_spec = director_spec_from_profile(self.profile_map)
+            except DirectorError as exc:
+                raise RunError(f"profile: {exc}") from exc
         self.dry_run = bool(dry_run)
         self.no_cache = bool(no_cache)
         self.transcript_arg = transcript

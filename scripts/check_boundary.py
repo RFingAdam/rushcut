@@ -10,10 +10,12 @@ Add a term:  python scripts/check_boundary.py --hash "word"
 from __future__ import annotations
 
 import argparse
+import ast
 import hashlib
 import re
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -39,6 +41,18 @@ PERSONAL_DIR_HASHES = {
 GENERIC_USER_DIRS = {"public", "default", "user", "username", "you", "name", "me", "example"}
 DRIVE_PATH = re.compile(r"\b[a-z]:(?:\\{1,2}|/)([^\\/\s'\"`<>:]+)(?:(?:\\{1,2}|/)([^\\/\s'\"`<>:]+))?")
 TOKEN = re.compile(r"[a-z0-9_]+")
+# Only two directors ship in this repo: the open `basic` director and the thin
+# `hosted` client. The other files under directors/ are the package init and
+# basic's private helpers; they must not become directors themselves.
+DIRECTORS_DIR = "server/rushcut/directors/"
+SHIPPED_DIRECTORS = {
+    "basic.py": ("basic", "rushcut.directors.basic:BasicDirector"),
+    "hosted.py": ("hosted", "rushcut.directors.hosted:HostedDirector"),
+}
+DIRECTOR_HELPERS = {"__init__.py", "heuristics.py", "llm.py"}
+DIRECTOR_METHODS = {"plan", "refine"}
+ENTRY_POINT_GROUP = "rushcut.directors"
+
 SKIP_SUFFIXES = {".png", ".jpg", ".jpeg", ".ico", ".gif", ".webp", ".dll", ".zip", ".ttf"}
 
 
@@ -84,6 +98,61 @@ def scan(paths: list[str]) -> list[str]:
     return problems
 
 
+def _defines_director(source: str) -> bool:
+    """True when a module has a class with both plan() and refine()."""
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        return False
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ClassDef):
+            methods = {
+                item.name
+                for item in node.body
+                if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef))
+            }
+            if DIRECTOR_METHODS <= methods:
+                return True
+    return False
+
+
+def director_problems(paths: list[str], root: Path = ROOT) -> list[str]:
+    """Only basic.py and hosted.py may be directors under server/rushcut/directors/."""
+    problems: list[str] = []
+    for rel in paths:
+        if not rel.startswith(DIRECTORS_DIR):
+            continue
+        name = rel[len(DIRECTORS_DIR):]
+        if name in SHIPPED_DIRECTORS:
+            continue
+        if name not in DIRECTOR_HELPERS:
+            problems.append(
+                f"{rel}: only basic.py and hosted.py (plus their helpers) ship under {DIRECTORS_DIR}"
+            )
+            continue
+        try:
+            source = (root / rel).read_text(encoding="utf-8")
+        except OSError:
+            continue
+        if _defines_director(source):
+            problems.append(f"{rel}: helper module defines a director class (plan + refine)")
+    pyproject = root / "server" / "pyproject.toml"
+    if pyproject.is_file():
+        try:
+            data = tomllib.loads(pyproject.read_text(encoding="utf-8"))
+        except tomllib.TOMLDecodeError as exc:
+            return problems + [f"server/pyproject.toml: invalid TOML ({exc})"]
+        group = data.get("project", {}).get("entry-points", {}).get(ENTRY_POINT_GROUP, {})
+        allowed = dict(SHIPPED_DIRECTORS.values())
+        for ep_name, target in sorted(group.items()):
+            if allowed.get(ep_name) != target:
+                problems.append(
+                    f"server/pyproject.toml: {ENTRY_POINT_GROUP} entry point {ep_name!r} "
+                    "is not one of the shipped directors (basic, hosted)"
+                )
+    return problems
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--hash", metavar="WORD", help="print the hash for a new term")
@@ -91,7 +160,8 @@ def main() -> int:
     if args.hash:
         print(term_hash(args.hash))
         return 0
-    problems = scan(tracked_files())
+    files = tracked_files()
+    problems = scan(files) + director_problems(files)
     for problem in problems:
         print(problem, file=sys.stderr)
     if problems:

@@ -22,8 +22,9 @@ untouched. `rushcut run` / `run_edit` take a profile by path or by id
 (looked up in `RUSHCUT_PROFILE_PATH`, `./profiles`, `./examples/profiles`
 and the source checkout's gallery; [RUNS.md](RUNS.md#options)).
 
-Secrets are refused: any key matching `*_key`, `*_token`, or `*_secret`
-fails with a hint to use environment variables.
+Secrets are refused: any key matching `*_key`, `*_token`, `*_secret` or
+`*_password`, or named `token`, `secret`, `password`, `passwd`, `apikey`,
+`authorization` or `bearer`, fails with a hint to use environment variables.
 
 Six commented gallery files live in [`examples/profiles/`](../examples/profiles/).
 
@@ -146,7 +147,7 @@ version ([RUNS.md](RUNS.md#refine-a-finished-run)).
 | `outputs[].count` | `1` | number of Shorts windows (all in one file per run) | #19, #20 |
 | `outputs[].length_s` | source length | `{target, min, max}` or seconds; caps the plan | #19 |
 | `outputs[].aspect` | stored | not read yet | #17 |
-| `director.provider` | `basic` | default director for `rushcut run` (`--director` wins) | #18, #20 |
+| `director.provider` | `basic` | installed director for `rushcut run` (`basic` or `hosted`; `python:` / `exec:` refused here, `--director` wins); keys only from the environment (`RUSHCUT_LLM_API_KEY`, `RUSHCUT_HOSTED_API_KEY`) | #18, #20, #25 |
 | `director.model` | `null` | any value turns on the `basic` LLM path (model id from `RUSHCUT_LLM_MODEL`) | #19 |
 | `director.options` | `{}` | opaque to Rushcut; passed to the director | #18 |
 | `director.options.seed` | `0` (or `--seed`) | `basic` window ties, prompt `{{seed}}` | #19 |

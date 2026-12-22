@@ -9,7 +9,14 @@ See ``docs/DIRECTORS.md``.
 """
 from __future__ import annotations
 
-from .discover import BoundDirector, ENTRY_POINT_GROUP, list_directors, load_director
+from .discover import (
+    BoundDirector,
+    ENTRY_POINT_GROUP,
+    director_spec_from_profile,
+    list_directors,
+    load_director,
+    load_profile_director,
+)
 from .errors import DirectorError
 from .exec import ExecDirector
 from .protocol import (
@@ -43,9 +50,11 @@ __all__ = [
     "QualityScore",
     "analysis_schema",
     "capabilities_schema",
+    "director_spec_from_profile",
     "feedback_schema",
     "list_directors",
     "load_director",
+    "load_profile_director",
     "quality_score_schema",
     "validate_feedback",
 ]
