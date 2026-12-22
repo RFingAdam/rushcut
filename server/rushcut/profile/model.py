@@ -20,7 +20,13 @@ def _coerce_mode(value: Any) -> Any:
         return value.strip().lower()
     return value
 
-_SECRET_KEY = re.compile(r"(_key|_token|_secret)$", re.IGNORECASE)
+# Keys that look like credentials. ``api_key`` and friends match the suffix
+# form; bare names cover ``token: ...`` or ``password: ...`` under a director
+# block. The hosted and LLM directors read keys from the environment only.
+_SECRET_KEY = re.compile(
+    r"(_key|_token|_secret|_password)$|^(apikey|token|secret|password|passwd|authorization|bearer)$",
+    re.IGNORECASE,
+)
 
 GateMode = Literal["strict", "warn", "off"]
 CheckMode = Literal["fail", "warn", "off"]

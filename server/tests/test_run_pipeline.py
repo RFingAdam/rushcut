@@ -312,6 +312,20 @@ def test_errors_exit_1(tmp_path, ffmpeg_bin, capsys):
     assert "rushcut run: error:" in err
 
 
+def test_profile_cannot_name_an_exec_or_python_director(tmp_path, ffmpeg_bin, capsys):
+    clip = _clip(ffmpeg_bin, tmp_path / "p.mp4", 2)
+    marker = tmp_path / "ran.txt"
+    for spec in (f"exec:touch {marker}", "python:os:getcwd"):
+        path = tmp_path / "unsafe.yaml"
+        path.write_text(
+            PROFILE.format(id="unsafe", extra="").replace("provider: basic", f"provider: '{spec}'"),
+            encoding="utf-8",
+        )
+        assert cli_main(["run", str(clip), "--profile", str(path), "--out", str(tmp_path / "r")]) == 1
+    assert not marker.exists()
+    assert "rushcut run: error: profile:" in capsys.readouterr().err
+
+
 def test_profile_id_resolves_from_gallery():
     profile, source = resolve_profile("podcast_short")
     assert profile.id == "podcast_short"

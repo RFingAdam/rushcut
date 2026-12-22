@@ -4,7 +4,7 @@ from __future__ import annotations
 import importlib
 import inspect
 from importlib import metadata
-from typing import Any, Iterable
+from typing import Any, Iterable, Mapping
 
 from .errors import DirectorError
 from .exec import ExecDirector
@@ -12,6 +12,14 @@ from .normalize import as_caps, require_edit, unwrap_score
 from .protocol import Director
 
 ENTRY_POINT_GROUP = "rushcut.directors"
+DEFAULT_PROVIDER = "basic"
+
+# Directors that ship in this package. Used only when no installed entry point
+# has the name (for example a source checkout on PYTHONPATH, not pip-installed).
+BUILTIN_DIRECTORS = {
+    "basic": "rushcut.directors.basic:BasicDirector",
+    "hosted": "rushcut.directors.hosted:HostedDirector",
+}
 
 
 def iter_entry_points() -> Iterable[Any]:
@@ -85,6 +93,9 @@ def _from_entry_point(name: str) -> BoundDirector:
             except Exception as exc:
                 raise DirectorError(f"entry point {name!r} failed to load: {exc}") from exc
             return BoundDirector(loaded, name=name, spec=f"entry-point:{name}")
+    builtin = BUILTIN_DIRECTORS.get(name)
+    if builtin is not None:
+        return BoundDirector(_load_attr(builtin), name=name, spec=f"builtin:{name}")
     raise DirectorError(f"unknown director {name!r}")
 
 
@@ -112,6 +123,53 @@ def load_director(
     if lowered.startswith("exec:"):
         return ExecDirector(text[5:], run_dir=run_dir, timeout_s=timeout_s)
     return _from_entry_point(text)
+
+
+def director_spec_from_profile(profile: Mapping[str, Any] | Any | None) -> str:
+    """The director name a profile selects with ``director: {provider: <name>}``.
+
+    No ``director`` block (or no ``provider``) means ``basic``. Only installed
+    director names are accepted here: a shared profile file must not be able to
+    run ``python:`` or ``exec:`` code, so pass those specs to ``load_director``.
+    """
+    if profile is None:
+        return DEFAULT_PROVIDER
+    if hasattr(profile, "model_dump"):
+        profile = profile.model_dump(by_alias=True)
+    if not isinstance(profile, Mapping):
+        raise DirectorError("profile must be a mapping")
+    block = profile.get("director")
+    if block is None:
+        return DEFAULT_PROVIDER
+    if isinstance(block, str):
+        provider: Any = block
+    elif isinstance(block, Mapping):
+        provider = block.get("provider")
+    else:
+        raise DirectorError("director: must be a mapping like {provider: basic}")
+    if provider is None:
+        return DEFAULT_PROVIDER
+    if not isinstance(provider, str):
+        raise DirectorError("director.provider must be a string")
+    name = provider.strip()
+    if not name:
+        return DEFAULT_PROVIDER
+    if ":" in name:
+        raise DirectorError(
+            "director.provider must be an installed director name (basic, hosted, ...); "
+            "pass python:/exec: specs to load_director instead"
+        )
+    return name
+
+
+def load_profile_director(
+    profile: Mapping[str, Any] | Any | None,
+    *,
+    run_dir: str | None = None,
+    timeout_s: float | None = None,
+) -> BoundDirector | ExecDirector:
+    """Load the director a profile selects (``director.provider``, default ``basic``)."""
+    return load_director(director_spec_from_profile(profile), run_dir=run_dir, timeout_s=timeout_s)
 
 
 def list_directors(*, timeout_s: float | None = None) -> list[dict[str, Any]]:
