@@ -1,6 +1,6 @@
 ---
 name: rushcut-mcp
-description: Drive an editor-agnostic MCP video-edit bridge (FFmpeg, VEGAS Pro, or DaVinci Resolve Studio). Use when probing media, stitching a recording session, detecting overlay presence, building a timeline, trimming, mixing audio, burning captions, reframing, rendering, planning a long-form story format, measuring narration pacing, or checking a render.
+description: Drive an editor-agnostic MCP video-edit bridge (FFmpeg, VEGAS Pro, or DaVinci Resolve Studio). Use when editing a video end to end from a profile (run_edit) and refining the result (refine_edit), or when probing media, stitching a recording session, detecting overlay presence, building a timeline, trimming, mixing audio, burning captions, reframing, rendering, planning a long-form story format, measuring narration pacing, or checking a render.
 ---
 
 # rushcut-mcp
@@ -33,9 +33,22 @@ no LLM; `sets` change profile keys (`captions.preset=boxed`); a `prompt`
 needs an LLM director. It writes `edit.v<N+1>.json` and
 `diff.v<N>-v<N+1>.json`, re-renders only what changed, gates the new
 version (same exit codes) and lists the history in `report.md`.
-`undo=true` restores the previous version. If no director fits, fall back
-to the typical flow below: probe, decide in/out yourself,
-`apply_timeline` or file-level ops, render, then `check_output`.
+`undo=true` restores the previous version. Read `report.md` and fix with
+`refine_edit` before reaching for single tools.
+
+Fall back to the single tools (the typical flow below: probe, decide
+in/out yourself, `apply_timeline` or file-level ops, render, then
+`check_output`) when:
+
+- the job is one operation on a file you already have (a trim, captions,
+  a loudness master, a check, a stitch or a remux), not an edit;
+- `run_edit` exits `1` (bad input or profile, director or render error)
+  and the error is not something a different profile or input fixes;
+- no director fits and you will choose the cut yourself;
+- the edit needs something `run_edit` does not apply yet: `layout`,
+  `motion` and `overlays` profile keys, several output files from one run,
+  or rendering, captions and mastering inside VEGAS / Resolve
+  (`editor=vegas|resolve` only builds the timeline there).
 
 Gallery profiles: `examples/profiles/`. Field reference: `docs/PROFILES.md`.
 Director plug-in (`rushcut directors`, including `basic`):

@@ -28,7 +28,16 @@ captions, and there is no transcript without the `whisper` extra (or
 directory from the layout below; it rewrites `report.json` / `report.md`
 in the plain `rushcut check` shape (no `run` block).
 
-Then refine the finished run (see [Refine a finished run](#refine-a-finished-run)):
+`takes.mp4` comes with a word list, so its run gets captions and a
+four-clip cut to refine (the synthetic tone is not speech, so the gate
+still reports failures and exits `2`):
+
+```bash
+rushcut run /tmp/rushcut-samples/takes.mp4 --profile tutorial_tighten --transcript /tmp/rushcut-samples/takes.words.json --run-dir /tmp/rushcut-runs/takes
+rushcut refine /tmp/rushcut-runs/takes --hint drop=c2
+```
+
+Refine the first run (`take`) the same way (see [Refine a finished run](#refine-a-finished-run)):
 
 ```bash
 rushcut refine /tmp/rushcut-runs/take --hint end=-0.2s

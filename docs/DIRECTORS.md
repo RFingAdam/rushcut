@@ -124,17 +124,95 @@ Example:
 }}
 ```
 
-A copy-paste process is [`examples/directors/echo_director.py`](../examples/directors/echo_director.py)
-(self-contained: no Rushcut import). Generate a tiny clip with
-[`examples/media/make_samples.py`](../examples/media/make_samples.py)
-and run the conformance kit:
+## Example director (50 lines)
+
+[`examples/directors/minimal_director.py`](../examples/directors/minimal_director.py)
+is a complete `exec:` director with no Rushcut import: it reads one
+request per line, answers `capabilities` / `plan` / `refine` / `score`, and
+returns `-32700` / `-32601` / `-32000` errors. Its plan keeps the main input
+up to the profile's length cap; each refine trims the last clip by 10%.
+
+```python
+#!/usr/bin/env python3
+"""A whole Rushcut director: JSON-RPC 2.0 over stdio, no Rushcut import.
+
+Plans the main input up to the profile's length cap, trims 10% off the last
+clip on every refine and scores itself 7/10. Use: --director "exec:python <this file>"
+"""
+import json
+import sys
+
+
+def plan(ctx, analysis, profile):
+    source = analysis["sources"][0]
+    caps = [source["duration_seconds"], (profile.get("quality") or {}).get("length_s"),
+            (profile.get("shorts") or {}).get("max_seconds")]
+    out = min(float(cap) for cap in caps if cap is not None)
+    return {"schema": "rushcut.edit/v1", "version": 1,
+            "segments": [{"source": source["path"], "in": 0.0, "out": round(out, 3)}]}
+
+
+def refine(ctx, edit, feedback):
+    last = dict(edit["segments"][-1])
+    last["out"] = round(last["in"] + 0.9 * (last["out"] - last["in"]), 3)
+    return {**edit, "version": int(edit.get("version") or 1) + 1,
+            "segments": edit["segments"][:-1] + [last]}
+
+
+METHODS = {
+    "capabilities": lambda: {"name": "minimal", "protocol": "rushcut.director/v1",
+                             "outputs": ["longform", "short"], "can_refine": True, "can_score": True},
+    "plan": plan,
+    "refine": refine,
+    "score": lambda ctx, edit, renders: {"score": 7.0, "reasons": ["minimal director"]},
+}
+
+for line in sys.stdin:
+    if not line.strip():
+        continue
+    try:
+        req = json.loads(line)
+    except json.JSONDecodeError:
+        print(json.dumps({"jsonrpc": "2.0", "id": None,
+                          "error": {"code": -32700, "message": "Parse error"}}), flush=True)
+        continue
+    reply = {"jsonrpc": "2.0", "id": req.get("id")}
+    method = METHODS.get(req.get("method"))
+    try:
+        if method is None:
+            reply["error"] = {"code": -32601, "message": f"Method not found: {req.get('method')}"}
+        else:
+            reply["result"] = method(**(req.get("params") or {}))
+    except Exception as exc:  # a director failure goes back to Rushcut as -32000
+        reply["error"] = {"code": -32000, "message": str(exc)}
+    print(json.dumps(reply), flush=True)
+```
+
+Run it end to end, then through the conformance kit (exit `1` if any
+check fails). `make_samples.py` writes tiny synthetic clips:
 
 ```bash
 # from a clone, after pip install -e ".[dev]" in server/
 python examples/media/make_samples.py --out /tmp/rushcut-samples
-python -c "from rushcut.director.testing import run_conformance; \
-  print(run_conformance('exec:python examples/directors/echo_director.py', \
-    media_path='/tmp/rushcut-samples/talking_head.mp4', run_dir='out'))"
+rushcut run /tmp/rushcut-samples/talking_head.mp4 --profile vlog_longform --director "exec:python examples/directors/minimal_director.py" --run-dir /tmp/rushcut-runs/minimal
+python -c "import sys; from rushcut.director.testing import run_conformance; \
+  r = run_conformance('exec:python examples/directors/minimal_director.py', \
+    media_path='/tmp/rushcut-samples/talking_head.mp4', run_dir='out'); \
+  print(r['ok'], [c['id'] for c in r['checks'] if not c.get('pass')]); sys.exit(0 if r['ok'] else 1)"
+```
+
+The run exits `2` on the sample: there is no transcript, so the
+profile's required captions are missing, and the director's 7/10 is under
+`quality.min_score` (8). `report.md` in the run dir lists both.
+[`examples/directors/echo_director.py`](../examples/directors/echo_director.py)
+is a longer variant that also reads `outputs[].length_s` and tolerates
+positional params:
+
+```bash
+python -c "import sys; from rushcut.director.testing import run_conformance; \
+  r = run_conformance('exec:python examples/directors/echo_director.py', \
+    media_path='/tmp/rushcut-samples/talking_head.mp4', run_dir='out'); \
+  print(r['ok']); sys.exit(0 if r['ok'] else 1)"
 ```
 
 ## Conformance kit
@@ -147,8 +225,9 @@ checks:
 2. every segment's `in`/`out` sits inside the source
 3. planned length respects `quality.length_s` / `shorts.max_seconds`
 4. `refine` returns a new `version`
+5. `score` (when `can_score`) is in 0-10
 
-The echo director above is run through this kit in CI.
+Both example directors are run through this kit in CI, by the commands above.
 
 ## Default director
 
