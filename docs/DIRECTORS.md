@@ -3,7 +3,7 @@
 A **director** turns analysis + an edit profile into [`edit.json`](EDIT_JSON.md),
 refines that document from feedback, and optionally scores renders. Rushcut
 does not pick clips itself. Anyone can plug in a director: a local Python
-class, an external process, or (later) a hosted service.
+class, an external process, or a hosted service (`hosted`, below).
 
 The only contract between a director and the renderer is `edit.json`
 (`rushcut.edit/v1`). Vendor-private fields go under `x-<vendor>` keys;
@@ -69,6 +69,17 @@ my-director = "mypkg.mod:MyDirector"
 # from a clone, after pip install -e . in server/
 rushcut directors             # installed entry points + capabilities
 rushcut directors --json
+```
+
+A profile picks its director with `director.provider` (an installed
+director name; `basic` when unset). `python:` / `exec:` specs are refused
+there so a shared profile file cannot run code; pass those to
+`load_director` directly.
+
+```python
+from rushcut.director import load_profile_director
+
+d = load_profile_director({'director': {'provider': 'hosted'}})
 ```
 
 Load one from code:
@@ -169,3 +180,39 @@ Prompt templates ship as package data (`rushcut.prompts.basic_plan.md` and
 JSON is retried once, then the heuristic plan is used and `x-basic`
 records the fallback. `score()` is a 0-10 heuristic from the objective
 quality gate only.
+
+## Hosted director
+
+`hosted` (`server/rushcut/directors/hosted.py`, entry point `hosted`)
+sends the run to a hosted director service. Select it with
+`director: {provider: hosted}`. It is a thin client with no editing logic
+or prompts: it uploads the media (resumable, chunked, SHA-256 checked),
+creates a run, polls it, and downloads the artifacts (size and SHA-256
+verified) into `<run_dir>/hosted/v<N>/`.
+
+| Director method | Hosted call |
+|---|---|
+| `plan` | create run (`POST /v1/runs`), poll, download edit.json + renders + report |
+| `refine` | `POST /v1/runs/{id}/refine`, poll, download the new version |
+| `score` | the run's `report` artifact (`{score, reasons}`; `null` skips the gate) |
+
+| Variable | Purpose |
+|---|---|
+| `RUSHCUT_HOSTED_URL` | Service root (`https://`; `http://` only for localhost) |
+| `RUSHCUT_HOSTED_API_KEY` | Bearer token, environment only |
+| `RUSHCUT_HOSTED_TIMEOUT_S` | Longest wait for one run (default 3600 s) |
+
+With either of the first two unset, `plan` / `refine` / `score` raise a
+`DirectorError` naming the variable. The key is never read from YAML,
+never logged, and never written to the run dir or report. Local paths are
+sent as `media:<id>` references, never as paths. The returned edit.json
+carries `x-hosted: {run_id, version, media, renders}` so a later `refine`
+or `score` finds the run. Full contract, including error codes:
+[HOSTED_API.md](HOSTED_API.md).
+
+Only `basic` and `hosted` ship in this repo. `scripts/check_boundary.py`
+fails on any other module under `server/rushcut/directors/` except the
+package `__init__.py` and basic's private helpers (`heuristics.py`,
+`llm.py`), on a helper that defines a director class, and on any other
+`rushcut.directors` entry point in `server/pyproject.toml`. Third-party
+directors live in their own packages and register their own entry points.

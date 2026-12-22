@@ -45,6 +45,7 @@ Blackmagic Design. See [NOTICE](NOTICE).
 - [Automated edits](#automated-edits)
 - [Backends](#backends)
 - [60-second quickstart](#60-second-quickstart)
+- [Don't want to tune it? Use the hosted director](#dont-want-to-tune-it-use-the-hosted-director)
 - [Register with your MCP client](#register-with-your-mcp-client)
 - [Tool catalog](#tool-catalog)
 - [Quality checks](#quality-checks)
@@ -179,6 +180,16 @@ Live editors need one more step: VEGAS host install in
 [docs/SETUP.md](docs/SETUP.md), Resolve Studio setup in
 [docs/RESOLVE.md](docs/RESOLVE.md). Headless details in
 [docs/FFMPEG.md](docs/FFMPEG.md).
+
+## Don't want to tune it? Use the hosted director
+
+If you would rather not tune profiles and directors yourself, set
+`director: {provider: hosted}` in your profile and the run goes to a hosted
+director service instead of the local `basic` director. Point
+`RUSHCUT_HOSTED_URL` at the service and put your key in
+`RUSHCUT_HOSTED_API_KEY` (environment only, never in the profile). The
+client only uploads, polls and downloads; the contract it speaks is
+[docs/HOSTED_API.md](docs/HOSTED_API.md).
 
 ## Register with your MCP client
 
@@ -694,6 +705,9 @@ your MCP client config.
 | `RUSHCUT_LLM_BASE_URL` | `https://api.openai.com/v1` | OpenAI-compatible API root for the basic director. Used only when `director.model` is set. |
 | `RUSHCUT_LLM_MODEL` | unset | Model id for the basic director LLM path. |
 | `RUSHCUT_LLM_API_KEY` | unset | Bearer token for the basic director LLM path. Never put keys in `edit_profile.yaml`. |
+| `RUSHCUT_HOSTED_URL` | unset | Hosted director service root (`https://`; `http://` only for localhost). Used when `director.provider` is `hosted`. Contract: [docs/HOSTED_API.md](docs/HOSTED_API.md). |
+| `RUSHCUT_HOSTED_API_KEY` | unset | API key for the hosted director. Environment only; never written to the run dir, logs or report. |
+| `RUSHCUT_HOSTED_TIMEOUT_S` | `3600` | Longest wait for one hosted run or refine before it is cancelled. |
 
 ## Security
 

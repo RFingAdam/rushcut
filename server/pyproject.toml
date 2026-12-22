@@ -42,6 +42,7 @@ vegas-director-mcp = "rushcut:main"
 
 [project.entry-points."rushcut.directors"]
 basic = "rushcut.directors.basic:BasicDirector"
+hosted = "rushcut.directors.hosted:HostedDirector"
 
 [project.optional-dependencies]
 windows = ["pywin32>=306"]

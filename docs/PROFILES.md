@@ -20,8 +20,9 @@ There is no `rushcut profile init|show`, no `list_profiles`, and no
 `extends:` merge on main today. Those remain with the rest of the #17
 shape. `director.options` (when present) is stored untouched.
 
-Secrets are refused: any key matching `*_key`, `*_token`, or `*_secret`
-fails with a hint to use environment variables.
+Secrets are refused: any key matching `*_key`, `*_token`, `*_secret` or
+`*_password`, or named `token`, `secret`, `password`, `passwd`, `apikey`,
+`authorization` or `bearer`, fails with a hint to use environment variables.
 
 Six commented gallery files live in [`examples/profiles/`](../examples/profiles/).
 
@@ -127,8 +128,8 @@ nothing in `rushcut run` or `basic` applies them yet.
 | Field | Role | Tools / issue |
 |---|---|---|
 | `intent` | free-text editor brief | `basic` director `plan` |
-| `outputs[]` | `{kind, aspect, count, length_s}` | `basic` director `plan` (via `rushcut run`) |
-| `director` | `{provider, model, options}` | plug-in + `basic`. `options` is opaque. LLM key from `RUSHCUT_LLM_API_KEY` only. |
+| `outputs[]` | `{kind, aspect, count, length_s}` | `basic` director `plan` (via `rushcut run`, #20) |
+| `director` | `{provider, model, options}` | `provider` picks the director (`basic` by default, or `hosted`; see `load_profile_director`); `rushcut run --director` overrides it. `options` is opaque. Keys come from the environment only (`RUSHCUT_LLM_API_KEY`, `RUSHCUT_HOSTED_API_KEY`). |
 | `layout` | vertical compositor | `compose_layout` (#7) |
 | `captions` | chunking / style; `burn`, `enabled` | `generate_captions`, `burn_captions` (#10), `rushcut run` |
 | `audio.master` / `audio.program_source` | master to `quality.loudness` (default on); `mic` or `main` program audio | `master_audio`, `rushcut run` |
