@@ -20,7 +20,7 @@ def _build_parser() -> argparse.ArgumentParser:
             "`score-hook`, `verify-sync`, `tape-audit`, `check-media`, `check-loop`, `check-seams`, `snap-cuts`. Story: `list-story-formats`, "
             "`plan-story-edit`, `measure-pacing`, `fits-cap`. "
             "Review: `export-review-pack`. Render: `rushcut apply edit.json -o out.mp4`. "
-            "End to end: `rushcut run input.mp4 --profile ID|PATH`. "
+            "End to end: `rushcut run input.mp4 --profile ID|PATH`, then `rushcut refine RUN_DIR \"prompt\"`. "
             "Directors: `rushcut directors`. "
             "The MCP server is `rushcut-mcp` (or python -m rushcut with no args)."
         ),
@@ -387,6 +387,34 @@ def _build_parser() -> argparse.ArgumentParser:
     run_cmd.add_argument("--seed", type=int, default=None)
     run_cmd.add_argument("--quiet", "-q", action="store_true", help="No per-stage progress on stderr")
     run_cmd.add_argument("--json", action="store_true", dest="as_json", help="Print the run summary as JSON")
+
+    refine_cmd = sub.add_parser(
+        "refine",
+        help="Refine a finished run from a prompt or hints; re-renders only what changed",
+    )
+    refine_cmd.add_argument("run_dir", help="Run directory written by rushcut run")
+    refine_cmd.add_argument("prompt", nargs="?", default=None, help="What to change, in plain words (needs an LLM director)")
+    refine_cmd.add_argument("--prompt", dest="prompt_opt", default=None, help="Same as the positional prompt")
+    refine_cmd.add_argument("--clip", default=None, help="Clip the prompt and start/end hints are about (c1, c2, ...)")
+    refine_cmd.add_argument(
+        "--hint",
+        action="append",
+        default=[],
+        metavar="KEY=VALUE",
+        help="Structured edit, repeatable: start=+1.5s, end=-2s, drop=c2, captions.size=+10%%",
+    )
+    refine_cmd.add_argument(
+        "--set",
+        action="append",
+        default=[],
+        dest="sets",
+        metavar="KEY=VALUE",
+        help="Profile key for the new version, repeatable (e.g. captions.preset=boxed)",
+    )
+    refine_cmd.add_argument("--undo", action="store_true", help="Go back to the version the last refine started from")
+    refine_cmd.add_argument("--director", default=None, help="Director for this refine (default: the run's)")
+    refine_cmd.add_argument("--quiet", "-q", action="store_true", help="No per-stage progress on stderr")
+    refine_cmd.add_argument("--json", action="store_true", dest="as_json", help="Print the summary as JSON")
 
     directors = sub.add_parser(
         "directors",
@@ -868,6 +896,45 @@ def _cmd_run(args: argparse.Namespace) -> int:
     return int(result.get("exit_code", 1))
 
 
+def _cmd_refine(args: argparse.Namespace) -> int:
+    from .pipeline import refine_run
+
+    if args.prompt and args.prompt_opt:
+        print("rushcut refine: error: give the prompt once (positional or --prompt)", file=sys.stderr)
+        return 1
+    result = refine_run(
+        args.run_dir,
+        args.prompt or args.prompt_opt,
+        clip=args.clip,
+        hints=list(args.hint or []),
+        sets=list(args.sets or []),
+        undo=bool(args.undo),
+        director=args.director,
+        progress=None if args.quiet or args.as_json else _run_progress,
+    )
+    if args.as_json:
+        _print_json(result)
+    if not result.get("ok"):
+        print(f"rushcut refine: error: {result.get('error')}", file=sys.stderr)
+        return 1
+    if not args.as_json:
+        gate = result.get("gate") or {}
+        print(f"{result.get('status')}: v{result.get('version')} in {result.get('run_dir')}")
+        for line in result.get("changes") or []:
+            print(f"  - {line}")
+        render = (result.get("outputs") or {}).get("render")
+        if render:
+            print(f"  render: {render}")
+        if result.get("diff_path"):
+            print(f"  diff:   {result.get('diff_path')}")
+        print(f"  report: {result.get('report_md')}")
+        if gate.get("failures"):
+            print(f"  gate failures: {', '.join(str(x) for x in gate['failures'])}")
+        if gate.get("warnings"):
+            print(f"  gate warnings: {', '.join(str(x) for x in gate['warnings'])}")
+    return int(result.get("exit_code", 1))
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = _build_parser()
     args = parser.parse_args(argv)
@@ -889,6 +956,7 @@ def main(argv: list[str] | None = None) -> int:
         "measure-pacing": _cmd_pacing,
         "plan-story-edit": _cmd_plan,
         "profile": _cmd_profile,
+        "refine": _cmd_refine,
         "repair-media": _cmd_repair,
         "run": _cmd_run,
         "score-hook": _cmd_score_hook,

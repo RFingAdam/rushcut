@@ -80,11 +80,20 @@ The run writes `runs/<date>_<name>/` with `edit.vN.json`, `out/`
 passed, `2` = shipped with gate warnings or failures, `1` = error.
 Re-running resumes (finished stages are skipped). `rushcut check` re-gates
 a run directory. Options, layout, cache and resume:
-[docs/RUNS.md](docs/RUNS.md). Feedback on a finished run is next:
+[docs/RUNS.md](docs/RUNS.md).
+
+Then refine the finished run. Each refine writes `edit.v{N+1}.json` and a
+`diff.vN-v{N+1}.json`, re-renders only the steps whose inputs changed
+(analysis and planning are never redone), gates the new version and lists
+the history in `report.md`. Structured hints need no LLM; a free-text
+prompt needs an LLM director:
 
 ```bash
-# Coming soon (#21):
-# rushcut refine runs/2026-12-15_take --prompt "keep the second joke, drop the intro"
+rushcut refine runs/2026-12-15_take --hint start=+1.5s --hint end=-2s
+rushcut refine runs/2026-12-15_take --hint drop=c2
+rushcut refine runs/2026-12-15_take --hint captions.size=+10% --set captions.preset=boxed
+rushcut refine runs/2026-12-15_take "hook is slow, start on the laugh" --clip c1
+rushcut refine runs/2026-12-15_take --undo
 ```
 
 **Today**, from a clone (the package is not on PyPI yet):
@@ -118,8 +127,8 @@ requires captions and the sample has no transcript). `check` may exit
 directors`, including `basic`): [docs/DIRECTORS.md](docs/DIRECTORS.md).
 Prompt templates: [docs/PROMPTS.md](docs/PROMPTS.md).
 
-MCP agents: prefer `run_edit` (and `run_status` for `wait=false` runs);
-`refine_edit` is coming with `rushcut refine`. The single tools are in
+MCP agents: prefer `run_edit` (and `run_status` for `wait=false` runs),
+then `refine_edit` for feedback on the run dir. The single tools are in
 [skills/rushcut/SKILL.md](skills/rushcut/SKILL.md).
 
 ## Backends
@@ -753,9 +762,10 @@ render with presets, ffprobe verification and sidecars; VEGAS dual-mode host
   listener to match the client transport.
 - More live NLE adapters (survey and candidates in
   [docs/EDITORS.md](docs/EDITORS.md)).
-- `rushcut refine` / `refine_edit` on a finished run (#21; `rushcut run`
-  and `run_edit` are in, see [docs/RUNS.md](docs/RUNS.md)) and the rest of
-  the edit-profile schema (`extends`, built-in ids). Speech-boundary /
+- Multi-output runs (one render per Short), and the rest of the
+  edit-profile schema (`extends`, built-in ids). `rushcut run` / `run_edit`
+  and `rushcut refine` / `refine_edit` are in, see
+  [docs/RUNS.md](docs/RUNS.md). Speech-boundary /
   required-features / source-preference checks are already in
   `rushcut check`. Directors plug in over the interface in
   [docs/DIRECTORS.md](docs/DIRECTORS.md) (`rushcut directors`, including

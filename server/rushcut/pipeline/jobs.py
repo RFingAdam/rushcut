@@ -1,4 +1,4 @@
-"""Background ``run_edit`` jobs for the MCP server, polled like ``render_status``."""
+"""Background ``run_edit`` / ``refine_edit`` jobs for the MCP server, polled like ``render_status``."""
 from __future__ import annotations
 
 import threading
@@ -25,9 +25,15 @@ def _snapshot(job: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
-def start_run(kwargs: dict[str, Any]) -> dict[str, Any]:
-    """Start ``run_edit(**kwargs)`` on a thread. Returns ``{job_id, state}``."""
+def start_run(kwargs: dict[str, Any], *, refine: bool = False) -> dict[str, Any]:
+    """Start ``run_edit(**kwargs)`` (or ``refine_run`` with ``refine=True``) on a thread.
+
+    Returns ``{job_id, state}``; poll :func:`run_status`.
+    """
+    from .refine import refine_run
     from .run import run_edit
+
+    work = refine_run if refine else run_edit
 
     job_id = uuid.uuid4().hex[:12]
     job: dict[str, Any] = {
@@ -36,14 +42,15 @@ def start_run(kwargs: dict[str, Any]) -> dict[str, Any]:
         "state": "running",
         "stage": "queued",
         "percent": 0.0,
-        "run_dir": None,
+        "run_dir": kwargs.get("run_dir") if refine else None,
+        "kind": "refine" if refine else "run",
         "started_at": time.time(),
         "events": [],
     }
 
     def progress(event: dict[str, Any]) -> None:
         with _LOCK:
-            if event.get("stage") == "run" and event.get("run_dir"):
+            if event.get("stage") in {"run", "refine"} and event.get("run_dir"):
                 job["run_dir"] = event["run_dir"]
             if event.get("event") != "warning":
                 job["stage"] = event.get("stage")
@@ -59,7 +66,7 @@ def start_run(kwargs: dict[str, Any]) -> dict[str, Any]:
 
     def target() -> None:
         try:
-            result = run_edit(progress=progress, **kwargs)
+            result = work(progress=progress, **kwargs)
         except Exception as exc:  # noqa: BLE001 - surface in run_status
             result = {"ok": False, "status": "error", "exit_code": 1, "error": f"{type(exc).__name__}: {exc}"}
         with _LOCK:
@@ -71,7 +78,7 @@ def start_run(kwargs: dict[str, Any]) -> dict[str, Any]:
             if not result.get("ok"):
                 job["error"] = result.get("error")
 
-    thread = threading.Thread(target=target, name=f"rushcut-run-{job_id}", daemon=True)
+    thread = threading.Thread(target=target, name=f"rushcut-{'refine' if refine else 'run'}-{job_id}", daemon=True)
     with _LOCK:
         _JOBS[job_id] = job
         _LAST.append(job_id)

@@ -146,6 +146,18 @@ class BasicDirector:
         profile_map = as_map(ctx_map.get("profile"))
         analysis_map = as_map(ctx_map.get("analysis"))
         options = director_options(profile_map)
+        hints = feedback_map.get("hints") or {}
+        clip = feedback_map.get("clip")
+        if clip is None and isinstance(hints, dict):
+            clip = hints.get("clip")
+        structured = isinstance(hints, dict) and any(k in hints for k in EDIT_HINTS)
+        if structured:
+            # start=/end=/drop= are exact edits: apply them, never guess with the LLM.
+            extra["refine_mode"] = "hints"
+            nxt = copy.deepcopy(current)
+            nxt["version"] = version
+            nxt = self._apply_hints(nxt, hints, clip=clip)
+            return self._finish(nxt, extra, mode=mode, version=version)
         if llm_ready(profile_map) and source:
             duration = sum(
                 max(0.0, float(s.get("out") or 0) - float(s.get("in") or 0)) for s in segments
@@ -177,7 +189,7 @@ class BasicDirector:
                 return self._finish(llm_edit, extra, mode=mode, version=version)
         nxt = copy.deepcopy(current)
         nxt["version"] = version
-        nxt = self._apply_hints(nxt, feedback_map.get("hints") or {})
+        nxt = self._apply_hints(nxt, hints, clip=clip)
         return self._finish(nxt, extra, mode=mode, version=version)
 
     def score(
@@ -290,36 +302,95 @@ class BasicDirector:
         document["x-basic"] = dict(extra)
         return validate_edit(document)
 
-    def _apply_hints(self, edit: dict[str, Any], hints: Any) -> dict[str, Any]:
+    def _apply_hints(self, edit: dict[str, Any], hints: Any, *, clip: Any = None) -> dict[str, Any]:
+        """Apply ``start`` / ``end`` / ``drop`` hints. See :func:`apply_edit_hints`."""
         if not isinstance(hints, dict) or not hints:
             return edit
-        segments = [dict(s) for s in (edit.get("segments") or [])]
-        drop = hints.get("drop")
-        if drop is not None and segments:
-            text = str(drop).strip().lower().lstrip("c")
-            try:
-                index = int(text)
-            except ValueError:
-                index = -1
-            if 0 <= index < len(segments):
-                segments.pop(index)
-        shift_start = hints.get("start")
-        if shift_start is not None and segments:
-            delta = _seconds_delta(shift_start)
-            segments[0]["in"] = max(0.0, float(segments[0]["in"]) + delta)
-        shift_end = hints.get("end")
-        if shift_end is not None and segments:
-            delta = _seconds_delta(shift_end)
-            segments[-1]["out"] = max(
-                float(segments[-1]["in"]) + 0.04,
-                float(segments[-1]["out"]) + delta,
-            )
+        segments = apply_edit_hints(list(edit.get("segments") or []), hints, clip=clip)
         if segments:
             edit["segments"] = segments
         return edit
 
 
+EDIT_HINTS = ("start", "end", "drop")
+
+
+def clip_ids(segments: Sequence[Any]) -> list[str]:
+    """Clip ids for an edit's segments: the segment's own ``id``, else ``c1``, ``c2``, ..."""
+    ids: list[str] = []
+    for i, seg in enumerate(segments):
+        own = seg.get("id") if isinstance(seg, dict) else None
+        ids.append(str(own) if own not in (None, "") else f"c{i + 1}")
+    return ids
+
+
+def clip_index(segments: Sequence[Any], ref: Any) -> int | None:
+    """Index of the segment named by ``ref`` (``c2``, ``2`` or a segment ``id``), else None."""
+    if ref is None:
+        return None
+    text = str(ref).strip()
+    if not text:
+        return None
+    ids = clip_ids(segments)
+    if text in ids:
+        return ids.index(text)
+    lowered = text.lower()
+    digits = lowered[1:] if lowered.startswith("c") else lowered
+    if digits.isdigit():
+        index = int(digits) - 1
+        if 0 <= index < len(segments):
+            return index
+    return None
+
+
+def apply_edit_hints(
+    segments: list[Any],
+    hints: Mapping[str, Any],
+    *,
+    clip: Any = None,
+) -> list[dict[str, Any]]:
+    """Deterministic structured edits on a segment list. No LLM.
+
+    ``start=+1.5s`` moves the in point of ``clip`` (default the first clip),
+    ``end=-2s`` moves the out point of ``clip`` (default the last clip),
+    ``drop=c2`` (or ``c2,c4``) removes clips. Clip ids are 1-based (``c1`` is
+    the first segment) or a segment's own ``id``, and always name the clips
+    of the edit being refined, before anything is dropped.
+    """
+    segs = [dict(s) for s in segments if isinstance(s, dict)]
+    if not segs:
+        return segs
+    target = clip_index(segs, clip)
+    first = target if target is not None else 0
+    last = target if target is not None else len(segs) - 1
+    shift_start = hints.get("start")
+    if shift_start is not None:
+        seg = segs[first]
+        delta = _seconds_delta(shift_start)
+        old_in = float(seg["in"])
+        seg["in"] = round(max(0.0, min(old_in + delta, float(seg["out"]) - 0.04)), 6)
+        if seg.get("audio_source") and seg.get("audio_offset") is not None:
+            # A separate audio take starts where the picture does.
+            moved = float(seg["in"]) - old_in
+            seg["audio_offset"] = round(max(0.0, float(seg["audio_offset"]) + moved), 6)
+    shift_end = hints.get("end")
+    if shift_end is not None:
+        seg = segs[last]
+        delta = _seconds_delta(shift_end)
+        seg["out"] = round(max(float(seg["in"]) + 0.04, float(seg["out"]) + delta), 6)
+    drop = hints.get("drop")
+    if drop is not None:
+        refs = drop if isinstance(drop, (list, tuple)) else str(drop).split(",")
+        gone = {i for i in (clip_index(segs, r) for r in refs) if i is not None}
+        kept = [s for i, s in enumerate(segs) if i not in gone]
+        if kept:
+            segs = kept
+    return segs
+
+
 def _seconds_delta(raw: Any) -> float:
+    if isinstance(raw, (int, float)) and not isinstance(raw, bool):
+        return float(raw)
     text = str(raw).strip().lower().rstrip("s")
     try:
         return float(text)

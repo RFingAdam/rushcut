@@ -1479,10 +1479,50 @@ def run_edit(
 
 @mcp.tool()
 def run_status(job_id: str | None = None) -> dict:
-    """Poll a run_edit(wait=false) job: state, stage, version, percent, and the run summary when done."""
+    """Poll a run_edit / refine_edit (wait=false) job: state, stage, version, percent, and the summary when done."""
     from .pipeline import run_status as _status
 
     return _status(job_id)
+
+
+@mcp.tool()
+def refine_edit(
+    run_dir: str,
+    prompt: str | None = None,
+    clip: str | None = None,
+    hints: list[str] | dict | None = None,
+    sets: list[str] | dict | None = None,
+    undo: bool = False,
+    director: str | None = None,
+    wait: bool = True,
+) -> dict:
+    """Refine a finished `run_edit` run dir; re-renders only the steps whose inputs changed.
+
+    `prompt` is plain language for the director (an LLM director reads it).
+    `hints` are structured edits that need no LLM: `start=+1.5s`, `end=-2s`
+    (first / last clip, or `clip`), `drop=c2`, `captions.size=+10%`. `sets`
+    change profile keys for the new version (`captions.preset=boxed`).
+    Writes `edit.v<N+1>.json` and `diff.v<N>-v<N+1>.json` and lists the
+    history in `report.md`. `undo=true` restores the version the last refine
+    started from without re-rendering when its renders still exist. Returns
+    the run summary plus `version`, `diff_path`, `changes`, `rerendered`;
+    `exit_code` 0 passed, 2 shipped with gate warnings or failures, 1 error.
+    `wait=false` returns a job_id; poll `run_status(job_id)`.
+    """
+    from .pipeline import refine_run, start_run
+
+    kwargs: dict[str, Any] = {
+        "run_dir": run_dir,
+        "prompt": prompt,
+        "clip": clip,
+        "hints": hints,
+        "sets": sets,
+        "undo": undo,
+        "director": director,
+    }
+    if not wait:
+        return start_run(kwargs, refine=True)
+    return refine_run(**kwargs)
 
 
 @mcp.tool()

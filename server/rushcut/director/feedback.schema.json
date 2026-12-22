@@ -13,12 +13,26 @@
     "hints": {
       "type": "object",
       "additionalProperties": true,
-      "description": "Structured ops such as start=+1.5s, end=-2s, drop=c2."
+      "description": "Structured ops such as start=+1.5s, end=-2s, drop=c2. Clip ids are 1-based (c1 is the first segment) or a segment's own id."
+    },
+    "clip": {
+      "type": "string",
+      "description": "Clip the prompt and the start/end hints are about (c1, c2, ... or a segment id)."
     },
     "gate_report": {
       "type": "object",
       "additionalProperties": true,
       "description": "Latest rushcut check / run_checks report (failing ids, values, director score)."
+    },
+    "checks": {
+      "type": "array",
+      "items": {"type": "object"},
+      "description": "Failing gate checks from gate_report (id, value, limit, at_s, detail)."
+    },
+    "profile_changes": {
+      "type": "array",
+      "items": {"type": "object"},
+      "description": "Profile keys changed for this version ({key, from, to}); applied by the run, not the director."
     }
   }
 }

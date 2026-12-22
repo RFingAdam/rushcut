@@ -55,6 +55,16 @@ STYLE_PRESETS: dict[str, dict[str, Any]] = {
     },
 }
 
+# Opaque box behind the text (ASS BorderStyle 3); readable over busy video.
+STYLE_PRESETS["boxed"] = dict(
+    STYLE_PRESETS["default"],
+    name="boxed",
+    outline=10,
+    shadow=0,
+    border_style=3,
+    box_colour="&H80000000",
+)
+
 # Deprecated alias kept so existing callers of style="shorts" still resolve.
 STYLE_PRESETS["shorts"] = dict(STYLE_PRESETS["vertical"], name="shorts")
 STYLE_PRESETS["portrait"] = dict(STYLE_PRESETS["vertical"], name="portrait")
@@ -415,10 +425,11 @@ def _ass_style_line(
     outline_w: int,
     shadow_w: int,
     margin: int,
+    border_style: int = 1,
 ) -> str:
     return (
         f"Style: {name},{font},{size},{primary},{secondary},{outline_c},"
-        f"&H80000000,-1,0,0,0,100,100,0,0,1,{outline_w},{shadow_w},2,60,60,{margin},1\n"
+        f"&H80000000,-1,0,0,0,100,100,0,0,{border_style},{outline_w},{shadow_w},2,60,60,{margin},1\n"
     )
 
 
@@ -430,12 +441,14 @@ def _ass_header(
     margin_v: int | None = None,
     active_word: bool = False,
     speaker_styles: dict[str, str] | None = None,
+    size: int | None = None,
 ) -> str:
     preset = _style_preset(style)
     play_x = int(preset["play_x"])
     play_y = int(preset["play_y"])
     font = str(preset["font"])
-    size = int(preset["size"])
+    size = int(preset["size"] if size is None else size)
+    border = int(preset.get("border_style") or 1)
     outline_w = int(preset["outline"] if outline is None else outline)
     shadow_w = int(preset["shadow"] if shadow is None else shadow)
     margin = int(preset["margin_v"] if margin_v is None else margin_v)
@@ -446,7 +459,7 @@ def _ass_header(
         # Active word is yellow; upcoming words stay white.
         primary = "&H0000FFFF"
         secondary = "&H00FFFFFF"
-    outline_c = "&H00000000"
+    outline_c = str(preset.get("box_colour") or "&H00000000")
     header = (
         "[Script Info]\n"
         "ScriptType: v4.00+\n"
@@ -461,13 +474,13 @@ def _ass_header(
         "ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, "
         "Alignment, MarginL, MarginR, MarginV, Encoding\n"
         + _ass_style_line(
-            "Default", font, size, primary, secondary, outline_c, outline_w, shadow_w, margin
+            "Default", font, size, primary, secondary, outline_c, outline_w, shadow_w, margin, border
         )
         + _ass_style_line(
-            "Host", font, size, primary, secondary, outline_c, outline_w, shadow_w, margin
+            "Host", font, size, primary, secondary, outline_c, outline_w, shadow_w, margin, border
         )
         + _ass_style_line(
-            "Other", font, size, "&H00C0C0C0", secondary, outline_c, outline_w, shadow_w, margin
+            "Other", font, size, "&H00C0C0C0", secondary, outline_c, outline_w, shadow_w, margin, border
         )
     )
     extras = speaker_styles or {}
@@ -476,7 +489,7 @@ def _ass_header(
         if style_name.casefold() in {"default", "host", "other"}:
             continue
         header += _ass_style_line(
-            style_name, font, size, str(color), secondary, outline_c, outline_w, shadow_w, margin
+            style_name, font, size, str(color), secondary, outline_c, outline_w, shadow_w, margin, border
         )
     header += (
         "\n"
@@ -522,6 +535,7 @@ def generate_captions(
     outline: int | None = None,
     shadow: int | None = None,
     margin_v: int | None = None,
+    size: int | None = None,
     fix_map: dict[str, str] | list[dict[str, Any]] | None = None,
     keep_windows: list[dict[str, Any]] | list[tuple[float, float]] | None = None,
     active_word: bool = False,
@@ -535,6 +549,7 @@ def generate_captions(
     splits, ``extend_seconds``) are applied after ``fix_map`` and
     ``keep_windows``. ``mask_words`` returns ``masked_spans`` for bleeps.
     ``initial_prompt`` is forwarded to Whisper when ``path`` is transcribed.
+    ``size`` overrides the preset's font size (ASS ``Fontsize``).
     """
     preset = _style_preset(style)
     if max_chars is None:
@@ -623,6 +638,7 @@ def generate_captions(
             margin_v=margin_v,
             active_word=active_word,
             speaker_styles=speaker_styles,
+            size=size,
         )
     ]
     for cue in cues:
@@ -662,6 +678,8 @@ def generate_captions(
             "margin_v": int(preset["margin_v"] if margin_v is None else margin_v),
             "outline": int(preset["outline"] if outline is None else outline),
             "shadow": int(preset["shadow"] if shadow is None else shadow),
+            "size": int(preset["size"] if size is None else size),
+            "border_style": int(preset.get("border_style") or 1),
             "uppercase": bool(uppercase),
             "active_word": bool(active_word),
         },

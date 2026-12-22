@@ -35,3 +35,53 @@ def quality_score_schema() -> dict[str, Any]:
 def capabilities_schema() -> dict[str, Any]:
     """JSON Schema for DirectorCaps returned by ``capabilities``."""
     return _load("capabilities.schema.json")
+
+
+_TYPES: dict[str, tuple[type, ...]] = {
+    "object": (dict,),
+    "array": (list, tuple),
+    "string": (str,),
+    "number": (int, float),
+    "integer": (int,),
+    "boolean": (bool,),
+}
+
+
+def _type_ok(value: Any, kind: Any) -> bool:
+    kinds = kind if isinstance(kind, list) else [kind]
+    for name in kinds:
+        if name == "null" and value is None:
+            return True
+        allowed = _TYPES.get(str(name))
+        if allowed is None:
+            return True
+        if isinstance(value, bool) and name in {"number", "integer"}:
+            continue
+        if isinstance(value, allowed):
+            return True
+    return False
+
+
+def validate_feedback(document: Any) -> list[str]:
+    """Check a Feedback document against ``feedback.schema.json``. Returns problems.
+
+    Covers what the schema says: an object, and each listed property of the
+    declared type (``items`` types for arrays). No ``jsonschema`` dependency.
+    """
+    schema = feedback_schema()
+    if not isinstance(document, dict):
+        return ["feedback must be an object"]
+    problems: list[str] = []
+    for key, rule in (schema.get("properties") or {}).items():
+        if key not in document or not isinstance(rule, dict) or "type" not in rule:
+            continue
+        value = document[key]
+        if not _type_ok(value, rule["type"]):
+            problems.append(f"feedback.{key} must be {rule['type']}")
+            continue
+        items = rule.get("items")
+        if isinstance(items, dict) and "type" in items and isinstance(value, (list, tuple)):
+            for i, item in enumerate(value):
+                if not _type_ok(item, items["type"]):
+                    problems.append(f"feedback.{key}[{i}] must be {items['type']}")
+    return problems
