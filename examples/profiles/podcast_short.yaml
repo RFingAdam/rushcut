@@ -2,9 +2,11 @@
 # Validate: rushcut profile validate examples/profiles/podcast_short.yaml
 #
 # Keys under quality / shorts / required_features are enforced by
-# rushcut check today. intent / outputs / director / captions / extends
-# are stored (extra keys) and will be interpreted when rushcut run ships
-# (#20) with the director plug-in (#18, #19).
+# rushcut check. intent / outputs / director / captions / exports are read
+# by rushcut run and the basic director (docs/RUNS.md). extends is stored
+# and ignored until profile merge lands.
+# rushcut run renders one file per run: with count > 1 the picked windows
+# play back to back (see docs/RUNS.md, Limits).
 schema: rushcut.profile/v1
 id: podcast_short
 label: Podcast to Shorts
@@ -13,7 +15,7 @@ intent: "Find the funniest 30 s moments. Open on the punchline."
 outputs:
   - {kind: short, aspect: "9:16", count: 3, length_s: {target: 30, min: 18, max: 45}}
 director:
-  provider: basic          # coming soon (#19)
+  provider: basic          # built-in director (docs/DIRECTORS.md)
   model: null
   options: {}
 required_features:

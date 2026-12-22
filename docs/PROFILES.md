@@ -2,8 +2,9 @@
 
 An **edit profile** is a versioned YAML file (`schema: rushcut.profile/v1`)
 that says how a video should be edited. Rushcut validates it, quality
-checks read the safeguard fields, and extra keys are kept so a later
-director or `rushcut run` can interpret them without breaking old files.
+checks read the safeguard fields, and extra keys are kept so a director
+or `rushcut run` ([RUNS.md](RUNS.md)) can interpret them without breaking
+old files.
 
 ```bash
 # from a clone, after pip install -e . in server/
@@ -112,27 +113,33 @@ A `shorts:` block (or a profile `id` that contains `shorts`) turns on
 YAML 1.1 treats `off` as a boolean; the loader accepts that as the mode
 string `"off"`.
 
-## Extra keys (stored, not interpreted on main)
+## Extra keys (stored; read by directors and `rushcut run`)
 
 These match the rest of the #17 shape. They round-trip through
 `validate_profile` and show up in `profile` JSON. The director plug-in
 and built-in `basic` director are in [DIRECTORS.md](DIRECTORS.md)
-(`rushcut directors`). Nothing end-to-end plans and renders from these
-extra keys until `rushcut run` (#20) lands.
+(`rushcut directors`). `rushcut run` reads `director.provider`,
+`captions`, `audio.master` / `audio.program_source`, `render.output`,
+`thumbnail` and `exports` itself, and passes the whole profile to the
+director: [RUNS.md](RUNS.md#profile-keys-read-by-the-run). `layout`,
+`motion`, `overlays`, top-level `pacing` and `story` are stored but
+nothing in `rushcut run` or `basic` applies them yet.
 
 | Field | Role | Tools / issue |
 |---|---|---|
 | `intent` | free-text editor brief | `basic` director `plan` |
-| `outputs[]` | `{kind, aspect, count, length_s}` | `rushcut run` (#20) |
-| `director` | `{provider, model, options}` | `provider` picks the director (`basic` by default, or `hosted`; see `load_profile_director`). `options` is opaque. Keys come from the environment only (`RUSHCUT_LLM_API_KEY`, `RUSHCUT_HOSTED_API_KEY`). |
+| `outputs[]` | `{kind, aspect, count, length_s}` | `basic` director `plan` (via `rushcut run`, #20) |
+| `director` | `{provider, model, options}` | `provider` picks the director (`basic` by default, or `hosted`; see `load_profile_director`); `rushcut run --director` overrides it. `options` is opaque. Keys come from the environment only (`RUSHCUT_LLM_API_KEY`, `RUSHCUT_HOSTED_API_KEY`). |
 | `layout` | vertical compositor | `compose_layout` (#7) |
-| `captions` | chunking / style | `generate_captions`, `burn_captions` (#10) |
+| `captions` | chunking / style; `burn`, `enabled` | `generate_captions`, `burn_captions` (#10), `rushcut run` |
+| `audio.master` / `audio.program_source` | master to `quality.loudness` (default on); `mic` or `main` program audio | `master_audio`, `rushcut run` |
+| `render.output` | `{preset}` or `{width, height, fps}` override for edit.json `output` | `rushcut run` |
 | `motion` | zoom / ramps / lens | timeline effects (#5, #6) |
 | `overlays` | cards, blur, graphics | `overlay`, `blur_media` (#8, #9) |
 | `pacing` (top-level) | story pacing (not `quality.pacing`) | `measure_pacing` (#14) |
 | `story.format` | `list_story_formats` id | `plan_story_edit` |
-| `thumbnail` | split / text blocks | `pick_frame`, `compose_thumbnail` (#16) |
-| `exports` | `mp4`, `edit_json`, `srt`, `chapters` | `export_timeline`, presets (#15) |
+| `thumbnail` | `{count, layout, texts, size}` | `pick_thumbnail_frames`, `compose_thumbnail` (#16), `rushcut run` |
+| `exports` | `mp4`, `edit_json`, `srt`, `chapters`, `otio`, `fcpxml`, `mlt`, `kdenlive`, `xmeml` | `export_timeline`, presets (#15), `rushcut run` |
 
 ## Example
 

@@ -38,7 +38,7 @@ If you change a host method or MCP tool, update
 [docs/PROTOCOL.md](docs/PROTOCOL.md) in the same PR. Do not describe
 planned work as implemented. Commands in
 [docs/PROFILES.md](docs/PROFILES.md), [docs/DIRECTORS.md](docs/DIRECTORS.md),
-[docs/PROMPTS.md](docs/PROMPTS.md), and the README automated-edits section
+[docs/PROMPTS.md](docs/PROMPTS.md), [docs/RUNS.md](docs/RUNS.md), and the README automated-edits section
 must either exist on main or sit in a fence marked `Coming soon`.
 `server/tests/test_docs.py` walks those fences.
 

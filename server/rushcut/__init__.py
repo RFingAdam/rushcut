@@ -1433,6 +1433,59 @@ def check_speed_ramps(
 
 
 @mcp.tool()
+def run_edit(
+    inputs: list[str] | str,
+    profile: str,
+    director: str | None = None,
+    editor: str | None = None,
+    out: str | None = None,
+    run_dir: str | None = None,
+    name: str | None = None,
+    dry_run: bool = False,
+    no_cache: bool = False,
+    transcript: str | None = None,
+    max_refine_passes: int | None = None,
+    wait: bool = True,
+) -> dict:
+    """End to end: analyze, plan with a director, render, quality gate, auto-refine.
+
+    `inputs` are media paths (first = main; `role=path` such as `mic=mic.wav`
+    for a separate mic). `profile` is an id or a path. `editor` is ffmpeg
+    (default, renders), vegas / resolve (build the timeline) or otio. Writes
+    `runs/<date>_<name>/` (or `run_dir`). Returns run_dir, outputs, the gate
+    summary and `exit_code` (0 passed, 2 shipped with gate warnings or
+    failures, 1 error). `wait=false` returns a job_id at once; poll
+    `run_status(job_id)` for stage and percent, like `render_status`.
+    """
+    from .pipeline import run_edit as _run, start_run
+
+    kwargs: dict[str, Any] = {
+        "inputs": inputs,
+        "profile": profile,
+        "director": director,
+        "editor": editor,
+        "out": out,
+        "run_dir": run_dir,
+        "name": name,
+        "dry_run": dry_run,
+        "no_cache": no_cache,
+        "transcript": transcript,
+        "max_refine_passes": max_refine_passes,
+    }
+    if not wait:
+        return start_run(kwargs)
+    return _run(**kwargs)
+
+
+@mcp.tool()
+def run_status(job_id: str | None = None) -> dict:
+    """Poll a run_edit(wait=false) job: state, stage, version, percent, and the run summary when done."""
+    from .pipeline import run_status as _status
+
+    return _status(job_id)
+
+
+@mcp.tool()
 def validate_profile(path: str) -> dict:
     """Validate edit_profile.yaml (required_features, source_preference, quality pad)."""
     from .profile import validate_profile_file

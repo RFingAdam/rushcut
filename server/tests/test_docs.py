@@ -28,8 +28,9 @@ LIVE_SUBCOMMANDS = {
     "directors",
     "fits-cap",
     "profile",
+    "run",
 }
-COMING_SOON_SUBCOMMANDS = {"run", "refine"}
+COMING_SOON_SUBCOMMANDS = {"refine"}
 FENCE = re.compile(r"```(?:bash|sh|shell)\n(.*?)```", re.DOTALL | re.IGNORECASE)
 RUSHCUT_LINE = re.compile(r"^(?:[A-Z_]+=\S+\s+)*rushcut\s+(\S+)")
 
@@ -115,6 +116,7 @@ def test_docs_live_commands_exist_on_main():
         REPO / "docs" / "PROFILES.md": (REPO / "docs" / "PROFILES.md").read_text(encoding="utf-8"),
         REPO / "docs" / "DIRECTORS.md": (REPO / "docs" / "DIRECTORS.md").read_text(encoding="utf-8"),
         REPO / "docs" / "PROMPTS.md": (REPO / "docs" / "PROMPTS.md").read_text(encoding="utf-8"),
+        REPO / "docs" / "RUNS.md": (REPO / "docs" / "RUNS.md").read_text(encoding="utf-8"),
     }
     for page, text in pages.items():
         for fence in FENCE.findall(text):
@@ -136,7 +138,7 @@ def test_docs_live_commands_exist_on_main():
                     continue
                 live.add(sub)
     assert not invented, "\n".join(invented)
-    assert live >= {"profile", "apply", "check", "check-media"}
+    assert live >= {"profile", "apply", "check", "check-media", "run"}
 
 
 def test_sample_generator_is_tracked_not_clips():
