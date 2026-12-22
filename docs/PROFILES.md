@@ -19,8 +19,9 @@ There is no `rushcut profile init|show`, no `list_profiles`, and no
 `extends:` merge on main today. Those remain with the rest of the #17
 shape. `director.options` (when present) is stored untouched.
 
-Secrets are refused: any key matching `*_key`, `*_token`, or `*_secret`
-fails with a hint to use environment variables.
+Secrets are refused: any key matching `*_key`, `*_token`, `*_secret` or
+`*_password`, or named `token`, `secret`, `password`, `passwd`, `apikey`,
+`authorization` or `bearer`, fails with a hint to use environment variables.
 
 Six commented gallery files live in [`examples/profiles/`](../examples/profiles/).
 
@@ -123,7 +124,7 @@ extra keys until `rushcut run` (#20) lands.
 |---|---|---|
 | `intent` | free-text editor brief | `basic` director `plan` |
 | `outputs[]` | `{kind, aspect, count, length_s}` | `rushcut run` (#20) |
-| `director` | `{provider, model, options}` | plug-in + `basic`. `options` is opaque. LLM key from `RUSHCUT_LLM_API_KEY` only. |
+| `director` | `{provider, model, options}` | `provider` picks the director (`basic` by default, or `hosted`; see `load_profile_director`). `options` is opaque. Keys come from the environment only (`RUSHCUT_LLM_API_KEY`, `RUSHCUT_HOSTED_API_KEY`). |
 | `layout` | vertical compositor | `compose_layout` (#7) |
 | `captions` | chunking / style | `generate_captions`, `burn_captions` (#10) |
 | `motion` | zoom / ramps / lens | timeline effects (#5, #6) |
